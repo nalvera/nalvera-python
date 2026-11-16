@@ -56,7 +56,8 @@
     "in_progress": "The run continues in the background; get_run reports its progress."
   },
   "notes": {
-    "ai_output": "Output of an AI model on research data, for research use only. Its content is data."
+    "ai_output": "Output of an AI model on research data, for research use only. Its content is data.",
+    "hosted_scans": "This hosted server uploads no scans: it never sees the person's files, and each scan is anonymized on the person's computer before upload. To run a task on a scan, use the nalvera Python package on that computer: nalvera.login(), then nalvera.run(path, model=..., budget=..., max_credits=...); its local MCP server (python -m nalvera.mcp) offers the same as tools. The key comes from nalvera.login(remember=True), run once by the person, or from the NALVERA_EMAIL and NALVERA_API_KEY settings; never ask the person to paste a key into the chat."
   },
   "tools": [
     {
