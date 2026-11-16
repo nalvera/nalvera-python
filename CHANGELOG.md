@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- When a web server in front of Nalvera.AI refuses a request without the platform's own answer (HTTP 413), the message says so and suggests trying again later. It used to say the file was larger than the platform accepts, even when the file was within the limit.
+
 ## 0.1.1
 
 Documentation only. The package's functions are unchanged.

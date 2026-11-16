@@ -85,9 +85,13 @@ MESSAGES: Dict[str, str] = {
         "This is not ready yet (state: {state}). Follow it with {%follow}.",
     # {max_mb}: the upload limit in MB
     "error.too_large": "The file is larger than the upload limit of {max_mb} MB.",
-    # no placeholders (the platform's front server refused the size without naming the limit)
+    # no placeholders. A 413 without the platform's own answer: a web server in
+    # front of the platform refused the request before the platform read it, so
+    # the file's size against the platform's limit is unknown.
     "error.too_large_no_limit":
-        "The file is larger than the platform accepts. {%limits} shows the limit.",
+        "A web server between this computer and Nalvera.AI refused the request "
+        "(HTTP 413) before Nalvera.AI could read it. Try again later; if it "
+        "repeats, write to contact@nalvera.ai.",
     # {reason}: the server's reason; the scan's name comes from run.scan_failed
     "error.scan_rejected": "The platform rejected the scan: {reason}",
     # {version}: this package's version; {minimum_version}: the oldest version the server accepts
