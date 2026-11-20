@@ -33,6 +33,14 @@ MRSEG = {"id": "mrsegmentator", "name": "MRSegmentator", "modality": ["MRI"], "t
      "price_eur_per_mvoxel": 0.02}]}
 
 
+def _in_credits(model):
+    """The model as the platform lists it from 20 Nov 2026: each rate in
+    credits beside the euro rate (a credit is worth EUR 0.20 there)."""
+    return {**model, "tasks": [
+        {**t, "price_credits_per_mvoxel": round(t["price_eur_per_mvoxel"] / 0.2, 6)}
+        for t in model["tasks"]]}
+
+
 def _rows(value):
     columns, rows, notes = value._table()
     return columns, [[display.cell(v) for v in row] for row in rows], notes
@@ -68,20 +76,78 @@ def test_credits_keep_two_decimals():
     assert display.cell(1.256) == "1.26" and display.cell(3.0) == "3.00"
 
 
-def test_the_command_line_models_shows_each_price_with_its_digits(env, server, stub_anon,
-                                                                  no_sleep):
+def test_the_command_line_models_shows_a_euro_rate_with_its_digits(env, server, stub_anon,
+                                                                   no_sleep):
+    """A platform that gives the euro rate only (before 20 Nov 2026)."""
     from test_cli import run_cli
+    server.before_new_pricing = True
     server.models = [MRSEG]
     status, out, _err = run_cli("models")
     assert status == 0
     for price in ("0.006", "0.01", "0.02"):
         assert f" {price} EUR" in out
+    assert "processing fee" not in out
 
 
 def test_the_assistant_server_answers_the_exact_price():
     from nalvera.mcp.tools import models_out
     prices = [t["price_eur_per_mvoxel"] for t in models_out([MRSEG], None)["models"][0]["tasks"]]
     assert prices == [0.006, 0.01, 0.02]
+
+
+# ── rates in credits, and the fee of one task ─────────────────────────────────
+def test_the_models_table_shows_rates_in_credits_and_the_fee():
+    models = display.ModelList([_in_credits(MRSEG)])
+    models.fee_credits = 1.0
+    columns, rows, notes = _rows(models)
+    assert "price" not in columns
+    rate = list(columns).index("price_credits")
+    assert [row[rate] for row in rows] == ["0.03", "0.05", "0.10"]
+    assert display.header("price_credits") == "credits per million voxels"
+    assert notes == [messages.text("models.fee", fee="1.00")]
+    assert "1.00 credit" in notes[0]
+
+
+def test_the_command_line_models_shows_rates_in_credits_and_the_fee(env, server, stub_anon,
+                                                                    no_sleep):
+    from test_cli import run_cli
+    server.models = [MRSEG]
+    status, out, _err = run_cli("models")
+    assert status == 0
+    for rate in ("0.03", "0.05", "0.10"):
+        assert f" {rate} credits per million voxels" in out
+    assert "EUR" not in out
+    assert messages.text("models.fee", fee="1.00") in out
+
+
+def test_models_keeps_the_fee_the_platform_states(client, server):
+    assert client.models().fee_credits == 1.0
+    server.before_new_pricing = True
+    assert client.models(refresh=True).fee_credits is None
+
+
+def test_the_assistant_server_answers_the_rate_in_credits_and_the_fee():
+    from nalvera.mcp.tools import models_out
+    listed = display.ModelList([_in_credits(MRSEG)])
+    listed.fee_credits = 1.0
+    out = models_out(listed, None)
+    assert out["fee_credits"] == 1.0
+    assert [t["price_credits_per_mvoxel"] for t in out["models"][0]["tasks"]] == [0.03, 0.05, 0.1]
+    before = models_out([MRSEG], None)                   # a platform that gives neither
+    assert before["fee_credits"] is None
+    assert [t["price_credits_per_mvoxel"] for t in before["models"][0]["tasks"]] == [None] * 3
+
+
+def test_the_assistant_server_names_plan_credits_and_pack_credits():
+    from nalvera.mcp.tools import budgets_out
+    personal = budgets_out({"personal": {
+        "plan_credits": 3.2, "pack_credits": 10.0, "plan_credits_next_at": "2026-12-01T00:00:00Z",
+        "plan_credits_end_at": None, "monthly_left": 3.2, "topup": 10.0,
+        "available_credits": 13.2, "period_end": "2026-12-01T00:00:00Z"}})["personal"]
+    assert (personal["plan_credits"], personal["pack_credits"]) == (3.2, 10.0)
+    assert personal["plan_credits_next_at"] == "2026-12-01T00:00:00Z"
+    assert personal["plan_credits_end_at"] is None
+    assert (personal["monthly_left"], personal["topup"]) == (3.2, 10.0)
 
 
 # ── numbers alone in a number column; a note column only when needed ──────────

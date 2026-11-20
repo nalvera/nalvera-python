@@ -63,7 +63,7 @@
     {
       "name": "list_models",
       "title": "List models",
-      "description": "Lists the models and tasks this account may run, with each task's price in euros per million voxels and the settings a generation task accepts. Free.",
+      "description": "Lists the models and tasks this account may run, with each task's rate in credits per million voxels, the processing fee of one task and the settings a generation task accepts. Free.",
       "servers": ["local", "hosted"],
       "inputSchema": {
         "type": "object",
@@ -76,6 +76,7 @@
         "type": "object",
         "required": ["models"],
         "properties": {
+          "fee_credits": {"type": ["number", "null"]},
           "models": {
             "type": "array",
             "items": {
@@ -90,6 +91,7 @@
                 "generative": {"type": "boolean"},
                 "needs_scan": {"type": "boolean"},
                 "price_eur_per_mvoxel": {"type": ["number", "null"]},
+                "price_credits_per_mvoxel": {"type": ["number", "null"]},
                 "tasks": {
                   "type": "array",
                   "items": {
@@ -101,6 +103,7 @@
                       "default": {"type": "boolean"},
                       "modality": {"type": "array", "items": {"type": "string"}},
                       "price_eur_per_mvoxel": {"type": ["number", "null"]},
+                      "price_credits_per_mvoxel": {"type": ["number", "null"]},
                       "needs_text": {"type": "boolean"},
                       "generation": {"type": ["object", "null"]}
                     },
@@ -119,7 +122,7 @@
     {
       "name": "get_budgets",
       "title": "Get budgets",
-      "description": "Shows the free tasks left, the personal credits, each lab's balance and the budget the website would suggest. Free.",
+      "description": "Shows the free tasks left, the plan credits and pack credits, each lab's balance and the budget the website would suggest. Plan credits are spent first and end or renew on the date given; pack credits never expire. Free.",
       "servers": ["local", "hosted"],
       "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
       "outputSchema": {
@@ -137,6 +140,10 @@
           "personal": {
             "type": "object",
             "properties": {
+              "plan_credits": {"type": ["number", "null"]},
+              "pack_credits": {"type": ["number", "null"]},
+              "plan_credits_next_at": {"type": ["string", "null"]},
+              "plan_credits_end_at": {"type": ["string", "null"]},
               "monthly_left": {"type": ["number", "null"]},
               "topup": {"type": ["number", "null"]},
               "available_credits": {"type": ["number", "null"]},

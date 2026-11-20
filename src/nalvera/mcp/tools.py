@@ -191,6 +191,7 @@ def models_out(listed: Sequence[Dict[str, Any]], only: Optional[str]) -> Dict[st
             # The task's own modality, else the model's.
             "modality": display.task_modality(m, t),
             "price_eur_per_mvoxel": _number(t.get("price_eur_per_mvoxel")),
+            "price_credits_per_mvoxel": _number(t.get("price_credits_per_mvoxel")),
             "needs_text": bool(t.get("needs_text")),
             "generation": t.get("generation") if isinstance(t.get("generation"), dict) else None,
         } for t in m.get("tasks") or []]
@@ -201,9 +202,11 @@ def models_out(listed: Sequence[Dict[str, Any]], only: Optional[str]) -> Dict[st
             "type": _text(m.get("type")), "generative": bool(m.get("generative")),
             "needs_scan": bool(m.get("needs_scan")),
             "price_eur_per_mvoxel": _number(m.get("price_eur_per_mvoxel")),
+            "price_credits_per_mvoxel": _number(m.get("price_credits_per_mvoxel")),
             "tasks": tasks,
         })
-    return {"models": models}
+    # The fee of one task rides on the list ``Client.models`` returns.
+    return {"fee_credits": _number(getattr(listed, "fee_credits", None)), "models": models}
 
 
 def budgets_out(raw: Dict[str, Any]) -> Dict[str, Any]:
@@ -212,7 +215,11 @@ def budgets_out(raw: Dict[str, Any]) -> Dict[str, Any]:
     return {
         "free": {"period_active": bool(free.get("period_active")),
                  "free_tasks_left": _integer(free.get("free_tasks_left")) or 0},
-        "personal": {"monthly_left": _number(personal.get("monthly_left")),
+        "personal": {"plan_credits": _number(personal.get("plan_credits")),
+                     "pack_credits": _number(personal.get("pack_credits")),
+                     "plan_credits_next_at": _text(personal.get("plan_credits_next_at")),
+                     "plan_credits_end_at": _text(personal.get("plan_credits_end_at")),
+                     "monthly_left": _number(personal.get("monthly_left")),
                      "topup": _number(personal.get("topup")),
                      "available_credits": _number(personal.get("available_credits")),
                      "period_end": _text(personal.get("period_end"))},

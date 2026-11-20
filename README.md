@@ -269,7 +269,7 @@ nalvera.download(nalvera.wait(tasks), out="results")  # default: "results"
 
 ## How are free AI tasks and budgets used?
 
-Free AI tasks are used first, with no question. A budget pays for the rest: `personal` is your own credits, `lab:<id>` is a lab's budget, and `free` uses free AI tasks only and charges nothing when none is left.
+Free AI tasks are used first, with no question. A budget pays for the rest: `personal` is your own credits (plan credits first, then pack credits, which never expire), `lab:<id>` is a lab's budget, and `free` uses free AI tasks only and charges nothing when none is left.
 
 With no budget named and no lab, personal credits pay. With a lab, the package asks once when the notebook or terminal can ask, and says which argument skips the question next time. When nobody can answer (a script, a notebook run by a scheduler), `BudgetChoiceRequired` stops the run before anything is uploaded, so name the budget with `budget=` or `NALVERA_BUDGET`.
 

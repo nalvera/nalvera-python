@@ -702,8 +702,11 @@ class Client:
         Read once and kept; ``refresh=True`` (default False) reads it again."""
         if self._models is None or refresh:
             self.me()
-            self._models = display.ModelList(
-                self._transport.json("GET", "/api/v1/models").get("models") or [])
+            answer = self._transport.json("GET", "/api/v1/models")
+            self._models = display.ModelList(answer.get("models") or [])
+            # The processing fee every task adds, in credits (None from a
+            # platform that does not state it).
+            self._models.fee_credits = answer.get("fee_credits")
         return self._models
 
     def budgets(self) -> Dict[str, Any]:

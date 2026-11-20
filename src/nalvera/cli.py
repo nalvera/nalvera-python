@@ -459,8 +459,13 @@ def cmd_whoami(args: argparse.Namespace, ctx: _Context) -> int:
     else:
         ctx.say("whoami.free", count=int(free.get("free_tasks_left") or 0))
     personal = budgets.get("personal") or {}
+    plan, pack = display.personal_balances(personal)
     ctx.say("whoami.personal", available=_credits(personal.get("available_credits")),
-            monthly=_credits(personal.get("monthly_left")), topup=_credits(personal.get("topup")))
+            plan=_credits(plan), pack=_credits(pack))
+    if personal.get("plan_credits_next_at"):
+        ctx.say("whoami.plan_next", date=_date(personal["plan_credits_next_at"]))
+    elif personal.get("plan_credits_end_at"):
+        ctx.say("whoami.plan_end", date=_date(personal["plan_credits_end_at"]))
     for lab in budgets.get("labs") or []:
         ctx.say("whoami.lab", name=lab.get("name"), budget=f"lab:{lab.get('id')}",
                 available=_credits(lab.get("balance")), status=lab.get("member_status"))
@@ -499,6 +504,7 @@ def cmd_models(args: argparse.Namespace, ctx: _Context) -> int:
     the settings a generation accepts."""
     with ctx.client() as client:
         listed = client.models()
+    fee = display.price_text(getattr(listed, "fee_credits", None))
     if args.model:
         listed = [m for m in listed if m.get("id") == args.model]
         if not listed:
@@ -515,19 +521,25 @@ def cmd_models(args: argparse.Namespace, ctx: _Context) -> int:
             ctx.say("models.generative_mark")
         for task in model.get("tasks") or []:
             mark = messages.text("models.default_mark") if task.get("default") else ""
-            price = display.price_text(task.get("price_eur_per_mvoxel"))
-            if price is None:
+            credits = display.price_text(task.get("price_credits_per_mvoxel"))
+            euros = display.price_text(task.get("price_eur_per_mvoxel"))
+            if credits is not None:
+                ctx.say("models.task", id=task.get("id"), name=task.get("name"), mark=mark,
+                        price=credits)
+            elif euros is not None:        # a platform that gives the euro rate only
+                ctx.say("models.task_eur", id=task.get("id"), name=task.get("name"), mark=mark,
+                        price=euros)
+            else:
                 ctx.say("models.task_no_price", id=task.get("id"), name=task.get("name"),
                         mark=mark)
-            else:
-                ctx.say("models.task", id=task.get("id"), name=task.get("name"), mark=mark,
-                        price=price)
             if task.get("needs_text"):
                 ctx.say("models.needs_text")
             if args.model and task.get("generation"):
                 ctx.say("models.generation_intro")
                 for setting, value in generate_mod.describe(task["generation"]):
                     ctx.say("models.generation_item", setting=setting, value=value)
+    if fee is not None:
+        ctx.say("models.fee", fee=fee)
     return EXIT_OK
 
 

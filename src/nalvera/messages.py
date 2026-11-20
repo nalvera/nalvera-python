@@ -670,9 +670,13 @@ MESSAGES: Dict[str, str] = {
     "whoami.free": "Free tasks left: {count}",
     # no placeholders
     "whoami.free_period": "Free tasks:      tasks are free at the moment",
-    # {available}: credits; {monthly}: left this month; {topup}: top-up credits
+    # {available}: credits; {plan}: plan credits; {pack}: pack credits
     "whoami.personal":
-        "Personal:        {available} credits ({monthly} this month, {topup} top-up)",
+        "Personal:        {available} credits ({plan} plan credits, {pack} pack credits)",
+    # {date}: the day the next plan credits arrive
+    "whoami.plan_next": "                 next plan credits on {date}",
+    # {date}: the day the plan credits end
+    "whoami.plan_end": "                 plan credits end on {date}",
     # {name}: lab name; {budget}: lab:<id>; {available}: balance; {status}: membership status
     "whoami.lab":
         "Lab:             {name} ({budget}): {available} credits, membership {status}",
@@ -703,8 +707,13 @@ MESSAGES: Dict[str, str] = {
     # ── models ────────────────────────────────────────────────────────────────
     # {id}: model id; {name}: model name; {version}: version; {modality}: CT, MR…
     "models.model": "{id}  {name} {version} ({modality})",
-    # {id}: task id; {name}: task name; {mark}: models.default_mark or ""; {price}: EUR per Mvoxel
-    "models.task": "    {%task_value}  {name}{mark}, {price} EUR per million voxels",
+    # {id}: task id; {name}: task name; {mark}: models.default_mark or ""; {price}: the rate in
+    # credits per million voxels
+    "models.task": "    {%task_value}  {name}{mark}, {price} credits per million voxels",
+    # the same from a platform that gives the rate in euros only; {price}: EUR per Mvoxel
+    "models.task_eur": "    {%task_value}  {name}{mark}, {price} EUR per million voxels",
+    # {fee}: credits
+    "models.fee": "Every task adds a processing fee of {fee} credits.",
     # {id}: task id; {name}: task name; {mark}: models.default_mark or "" (no price given)
     "models.task_no_price": "    {%task_value}  {name}{mark}",
     # no placeholders
@@ -986,6 +995,7 @@ MESSAGES: Dict[str, str] = {
     "table.task_name": "task name",
     "table.modality": "modality",
     "table.price": "EUR per million voxels",
+    "table.price_credits": "credits per million voxels",
     "table.budget": "budget",
     "table.budget_name": "name",
     "table.available": "available",

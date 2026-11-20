@@ -371,6 +371,9 @@ class FakeNalvera:
         self.free_tasks_left = 0
         self.free_period = False
         self.personal_credits = 100.0
+        # A platform from before 20 Nov 2026: euro rates only, no fee, and the
+        # two personal balances under their old names only.
+        self.before_new_pricing = False
         self.labs: List[Dict[str, Any]] = []
         self.credits_per_task = 1.25
         self.credits_by_shape: Dict[Tuple[int, ...], float] = {}
@@ -484,14 +487,32 @@ class FakeNalvera:
             return task_id
 
     # ── state ─────────────────────────────────────────────────────────────────
+    def _models_answer(self) -> Dict[str, Any]:
+        """GET /api/v1/models: each rate in credits beside the euro rate (a
+        credit is worth EUR 0.20 there), and the fee of one task."""
+        if self.before_new_pricing:
+            return {"models": self.models}
+
+        def in_credits(row: Dict[str, Any]) -> Dict[str, Any]:
+            eur = row.get("price_eur_per_mvoxel")
+            return {**row, "price_credits_per_mvoxel": None if eur is None else round(eur / 0.2, 6)}
+
+        return {"fee_credits": 1.0,
+                "models": [{**in_credits(m), "tasks": [in_credits(t) for t in m.get("tasks") or []]}
+                           for m in self.models]}
+
     def _budgets(self) -> Dict[str, Any]:
         active = [lab for lab in self.labs if lab["member_status"] == "active"]
         best = min(active, key=lambda lab: (-lab["balance"], lab["name"])) if active else None
+        personal = {"monthly_left": 0.0, "topup": self.personal_credits,
+                    "available_credits": self.personal_credits,
+                    "period_end": "2026-12-01T00:00:00Z"}
+        if not self.before_new_pricing:
+            personal.update(plan_credits=0.0, pack_credits=self.personal_credits,
+                            plan_credits_next_at="2026-12-01T00:00:00Z", plan_credits_end_at=None)
         return {"free": {"period_active": self.free_period,
                          "free_tasks_left": self.free_tasks_left},
-                "personal": {"monthly_left": 0.0, "topup": self.personal_credits,
-                             "available_credits": self.personal_credits,
-                             "period_end": "2026-12-01T00:00:00Z"},
+                "personal": personal,
                 "labs": [dict(lab) for lab in self.labs],
                 "suggested": f"lab:{best['id']}" if best else "personal"}
 
@@ -711,7 +732,7 @@ class _Handler(BaseHTTPRequestHandler):
                          "terms_reaccept_required": fake.terms_reaccept_required,
                          "encryption": fake._encryption()}, {}
         if method == "GET" and path == "/api/v1/models":
-            return 200, {"models": fake.models}, {}
+            return 200, fake._models_answer(), {}
         if method == "GET" and path == "/api/v1/budgets":
             return 200, fake._budgets(), {}
         if method == "POST" and path == "/api/v1/estimate":

@@ -60,7 +60,7 @@ print(paths)                       # results/ct_scan__totalsegmentator_ct__total
 
 ## Models
 
-`nalvera.models()` lists the models and tasks the account may run, with prices.
+`nalvera.models()` lists the models and tasks the account may run, with each task's rate in credits per million voxels and the processing fee every task adds.
 
 | Model | `model` value | Scan | Result |
 |---|---|---|---|

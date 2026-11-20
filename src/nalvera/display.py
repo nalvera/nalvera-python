@@ -192,22 +192,37 @@ class TaskList(_Table, list):
 
 class ModelList(_Table, list):
     """The models of ``models()`` (a list of dicts as the platform sends
-    them), shown as a table with a row per task."""
+    them), shown as a table with a row per task. ``fee_credits`` is the
+    processing fee every task adds, when the platform states it.
+
+    A task's rate is shown in credits per million voxels; from a platform
+    that gives the euro rate only, in euros."""
+
+    fee_credits: Any = None
 
     def _table(self):
-        rows = []
-        for model in self:
-            if not isinstance(model, dict):
-                continue
-            for task in model.get("tasks") or [{}]:
-                if not isinstance(task, dict):
-                    continue
-                rows.append([model.get("id"), task.get("id"),
-                             messages.text("table.yes") if task.get("default") else "",
-                             model.get("name"), task.get("name"), task_modality(model, task),
-                             price_text(task.get("price_eur_per_mvoxel"))])
+        tasks = [(model, task) for model in self if isinstance(model, dict)
+                 for task in model.get("tasks") or [{}] if isinstance(task, dict)]
+        in_credits = any(task.get("price_credits_per_mvoxel") is not None for _model, task in tasks)
+        column, field = (("price_credits", "price_credits_per_mvoxel") if in_credits
+                         else ("price", "price_eur_per_mvoxel"))
+        rows = [[model.get("id"), task.get("id"),
+                 messages.text("table.yes") if task.get("default") else "",
+                 model.get("name"), task.get("name"), task_modality(model, task),
+                 price_text(task.get(field))] for model, task in tasks]
+        fee = price_text(self.fee_credits)
+        notes = [messages.text("models.fee", fee=fee)] if fee is not None else []
         return ("model", "task", "default", "model_name", "task_name", "modality",
-                "price"), rows, []
+                column), rows, notes
+
+
+def personal_balances(personal: Any) -> tuple:
+    """(plan credits, pack credits) of ``budgets()["personal"]``. Plan
+    credits are spent first; pack credits never expire. A platform from
+    before 20 Nov 2026 calls them ``monthly_left`` and ``topup``."""
+    personal = personal if isinstance(personal, dict) else {}
+    return (personal.get("plan_credits", personal.get("monthly_left")),
+            personal.get("pack_credits", personal.get("topup")))
 
 
 class Budgets(_Table, dict):
