@@ -23,7 +23,7 @@ except nalvera.NalveraError as error:
     print(error, file=sys.stderr)                  # says what to do next
     if error.code in ("insufficient_credits", "no_free_tasks", "max_credits_exceeded",
                       "budget_choice_required"):
-        sys.exit(4)                                # top up, or name another budget
+        sys.exit(4)                                # buy credits, or name another budget
     if error.code in ("no_credentials", "invalid_credentials", "key_expired", "key_revoked",
                       "scope_missing", "api_disabled", "api_blocked", "client_too_old"):
         sys.exit(3)                                # a new key, a permission, API access on

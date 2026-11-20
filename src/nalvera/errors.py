@@ -22,7 +22,7 @@ Catch the subclasses for the cases a script handles differently::
     try:
         tasks = client.run("scan.nii.gz", model="totalsegmentator_ct")
     except nalvera.InsufficientCredits:
-        ...  # top up, or pass another budget
+        ...  # buy credits, or pass another budget
     except nalvera.NalveraError as error:
         print(error.code, error)
 """
@@ -206,7 +206,7 @@ class ApiDisabled(NalveraError):
 
 
 class InsufficientCredits(NalveraError):
-    """The chosen budget has too few credits. Not retried: top up, or choose
+    """The chosen budget has too few credits. Not retried: buy credits, or choose
     another budget. ``extra["budget"]`` names the budget."""
     default_code = "insufficient_credits"
 
