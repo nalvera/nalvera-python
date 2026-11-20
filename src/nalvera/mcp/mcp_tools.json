@@ -122,7 +122,7 @@
     {
       "name": "get_budgets",
       "title": "Get budgets",
-      "description": "Shows the free tasks left, the plan credits and pack credits, each lab's balance and the budget the website would suggest. Plan credits are spent first and end or renew on the date given; pack credits never expire. Free.",
+      "description": "Shows the free tasks left, the plan credits and top-up credits, each lab's balance and the budget the website would suggest. Plan credits are spent first and end or renew on the date given; top-up credits never expire. Free.",
       "servers": ["local", "hosted"],
       "inputSchema": {"type": "object", "properties": {}, "additionalProperties": false},
       "outputSchema": {
@@ -141,7 +141,7 @@
             "type": "object",
             "properties": {
               "plan_credits": {"type": ["number", "null"]},
-              "pack_credits": {"type": ["number", "null"]},
+              "topup_credits": {"type": ["number", "null"]},
               "plan_credits_next_at": {"type": ["string", "null"]},
               "plan_credits_end_at": {"type": ["string", "null"]},
               "monthly_left": {"type": ["number", "null"]},

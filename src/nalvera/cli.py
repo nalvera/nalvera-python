@@ -459,9 +459,9 @@ def cmd_whoami(args: argparse.Namespace, ctx: _Context) -> int:
     else:
         ctx.say("whoami.free", count=int(free.get("free_tasks_left") or 0))
     personal = budgets.get("personal") or {}
-    plan, pack = display.personal_balances(personal)
+    plan, topup = display.personal_balances(personal)
     ctx.say("whoami.personal", available=_credits(personal.get("available_credits")),
-            plan=_credits(plan), pack=_credits(pack))
+            plan=_credits(plan), topup=_credits(topup))
     if personal.get("plan_credits_next_at"):
         ctx.say("whoami.plan_next", date=_date(personal["plan_credits_next_at"]))
     elif personal.get("plan_credits_end_at"):

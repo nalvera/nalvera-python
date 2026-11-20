@@ -670,9 +670,9 @@ MESSAGES: Dict[str, str] = {
     "whoami.free": "Free tasks left: {count}",
     # no placeholders
     "whoami.free_period": "Free tasks:      tasks are free at the moment",
-    # {available}: credits; {plan}: plan credits; {pack}: pack credits
+    # {available}: credits; {plan}: plan credits; {topup}: top-up credits
     "whoami.personal":
-        "Personal:        {available} credits ({plan} plan credits, {pack} pack credits)",
+        "Personal:        {available} credits ({plan} plan credits, {topup} top-up credits)",
     # {date}: the day the next plan credits arrive
     "whoami.plan_next": "                 next plan credits on {date}",
     # {date}: the day the plan credits end

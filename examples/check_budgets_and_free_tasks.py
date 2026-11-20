@@ -1,6 +1,6 @@
-"""Show your free tasks, plan credits and pack credits, each lab's balance and the suggested budget.
+"""Show your free tasks, plan credits and top-up credits, each lab's balance and the suggested budget.
 
-Free tasks are always used first, then plan credits, then pack credits. Spends nothing.
+Free tasks are always used first, then plan credits, then top-up credits. Spends nothing.
 Run: python check_budgets_and_free_tasks.py
 """
 import nalvera
@@ -13,8 +13,8 @@ print("Free tasks left:", free["free_tasks_left"], '(budget="free" uses only the
 
 personal = budgets["personal"]
 print('budget="personal":', personal["available_credits"], "credits:",
-      personal["plan_credits"], "plan credits and", personal["pack_credits"],
-      "pack credits (these never expire)")
+      personal["plan_credits"], "plan credits and", personal["topup_credits"],
+      "top-up credits (these never expire)")
 for lab in budgets["labs"]:
     print(f'budget="lab:{lab["id"]}": {lab["name"]},', lab["balance"], "credits,",
           lab["member_status"])

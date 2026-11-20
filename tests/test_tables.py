@@ -138,13 +138,14 @@ def test_the_assistant_server_answers_the_rate_in_credits_and_the_fee():
     assert [t["price_credits_per_mvoxel"] for t in before["models"][0]["tasks"]] == [None] * 3
 
 
-def test_the_assistant_server_names_plan_credits_and_pack_credits():
+def test_the_assistant_server_names_plan_credits_and_topup_credits():
     from nalvera.mcp.tools import budgets_out
     personal = budgets_out({"personal": {
-        "plan_credits": 3.2, "pack_credits": 10.0, "plan_credits_next_at": "2026-12-01T00:00:00Z",
+        "plan_credits": 3.2, "topup_credits": 10.0, "plan_credits_next_at": "2026-12-01T00:00:00Z",
         "plan_credits_end_at": None, "monthly_left": 3.2, "topup": 10.0,
         "available_credits": 13.2, "period_end": "2026-12-01T00:00:00Z"}})["personal"]
-    assert (personal["plan_credits"], personal["pack_credits"]) == (3.2, 10.0)
+    assert (personal["plan_credits"], personal["topup_credits"]) == (3.2, 10.0)
+    assert "pack_credits" not in personal
     assert personal["plan_credits_next_at"] == "2026-12-01T00:00:00Z"
     assert personal["plan_credits_end_at"] is None
     assert (personal["monthly_left"], personal["topup"]) == (3.2, 10.0)

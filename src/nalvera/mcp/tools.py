@@ -216,7 +216,7 @@ def budgets_out(raw: Dict[str, Any]) -> Dict[str, Any]:
         "free": {"period_active": bool(free.get("period_active")),
                  "free_tasks_left": _integer(free.get("free_tasks_left")) or 0},
         "personal": {"plan_credits": _number(personal.get("plan_credits")),
-                     "pack_credits": _number(personal.get("pack_credits")),
+                     "topup_credits": _number(personal.get("topup_credits")),
                      "plan_credits_next_at": _text(personal.get("plan_credits_next_at")),
                      "plan_credits_end_at": _text(personal.get("plan_credits_end_at")),
                      "monthly_left": _number(personal.get("monthly_left")),

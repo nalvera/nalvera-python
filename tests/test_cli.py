@@ -148,11 +148,11 @@ def test_whoami_shows_account_key_scopes_free_tasks_and_budgets(env, server):
     assert server.key not in out
 
 
-def test_whoami_names_plan_credits_and_pack_credits_with_the_date(env, server):
+def test_whoami_names_plan_credits_and_topup_credits_with_the_date(env, server):
     status, out, _err = run_cli("whoami")
     assert status == 0
-    assert messages.text("whoami.personal", available="100.00", plan="0.00", pack="100.00") in out
-    assert "(0.00 plan credits, 100.00 pack credits)" in out
+    assert messages.text("whoami.personal", available="100.00", plan="0.00", topup="100.00") in out
+    assert "(0.00 plan credits, 100.00 top-up credits)" in out
     assert messages.text("whoami.plan_next", date="2026-12-01") in out
 
 
@@ -160,7 +160,7 @@ def test_whoami_reads_a_platform_from_before_the_two_names(env, server):
     server.before_new_pricing = True
     status, out, _err = run_cli("whoami")
     assert status == 0
-    assert "(0.00 plan credits, 100.00 pack credits)" in out
+    assert "(0.00 plan credits, 100.00 top-up credits)" in out
     assert "next plan credits" not in out and "plan credits end" not in out
 
 

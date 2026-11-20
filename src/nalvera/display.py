@@ -217,12 +217,12 @@ class ModelList(_Table, list):
 
 
 def personal_balances(personal: Any) -> tuple:
-    """(plan credits, pack credits) of ``budgets()["personal"]``. Plan
-    credits are spent first; pack credits never expire. A platform from
+    """(plan credits, top-up credits) of ``budgets()["personal"]``. Plan
+    credits are spent first; top-up credits never expire. A platform from
     before 20 Nov 2026 calls them ``monthly_left`` and ``topup``."""
     personal = personal if isinstance(personal, dict) else {}
     return (personal.get("plan_credits", personal.get("monthly_left")),
-            personal.get("pack_credits", personal.get("topup")))
+            personal.get("topup_credits", personal.get("topup")))
 
 
 class Budgets(_Table, dict):

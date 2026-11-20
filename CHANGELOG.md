@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Credits follow Nalvera.AI's pricing of November 2026. `nalvera whoami` and `budgets()` name the two personal balances: plan credits, spent first, with the date they renew or end, and pack credits, which never expire. `budgets()["personal"]` has `plan_credits`, `pack_credits`, `plan_credits_next_at` and `plan_credits_end_at`; `monthly_left` and `topup` stay.
+- Credits follow Nalvera.AI's pricing of November 2026. `nalvera whoami` and `budgets()` name the two personal balances: plan credits, spent first, with the date they renew or end, and top-up credits, which never expire. `budgets()["personal"]` has `plan_credits`, `topup_credits`, `plan_credits_next_at` and `plan_credits_end_at`; `monthly_left` and `topup` stay.
 - `nalvera models` and `models()` show each task's rate in credits per million voxels, and the processing fee every task adds. The MCP tools `list_models` and `get_budgets` return the same.
 - When a web server in front of Nalvera.AI refuses a request without the platform's own answer (HTTP 413), the message says so and suggests trying again later. It used to say the file was larger than the platform accepts, even when the file was within the limit.
 

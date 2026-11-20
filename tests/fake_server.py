@@ -508,7 +508,7 @@ class FakeNalvera:
                     "available_credits": self.personal_credits,
                     "period_end": "2026-12-01T00:00:00Z"}
         if not self.before_new_pricing:
-            personal.update(plan_credits=0.0, pack_credits=self.personal_credits,
+            personal.update(plan_credits=0.0, topup_credits=self.personal_credits,
                             plan_credits_next_at="2026-12-01T00:00:00Z", plan_credits_end_at=None)
         return {"free": {"period_active": self.free_period,
                          "free_tasks_left": self.free_tasks_left},
