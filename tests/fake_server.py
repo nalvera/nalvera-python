@@ -140,8 +140,8 @@ CATALOG: List[Tuple[str, str, str, str, str, List[Tuple[str, str, bool, Optional
          "CT", 0.012, ".nii.gz"),
     ]),
     ("totalsegmentator_mr", "TotalSegmentator MRI", "2.18.0", "MRI", "img3-seg3", [
-        ("total_mr", "Total — full body", True, None, 0.01, ".nii.gz"),
-        ("body_mr", "Body outline", False, None, 0.01, ".nii.gz"),
+        ("total_mr", "Total — full body", True, None, 0.012, ".nii.gz"),
+        ("body_mr", "Body outline", False, None, 0.012, ".nii.gz"),
         ("vertebrae_mr", "Vertebrae", False, None, 0.01, ".nii.gz"),
         ("liver_segments_mr", "Liver segments", False, None, 0.01, ".nii.gz"),
         ("liver_lesions_mr", "Liver lesions", False, None, 0.01, ".nii.gz"),
