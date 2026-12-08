@@ -227,14 +227,14 @@
     {
       "name": "generate",
       "title": "Generate a synthetic scan",
-      "description": "Queues a synthetic CT or brain MRI scan with MAISI-v2 (model nv_generate_ctmr, no input scan) and returns the task and what was charged. Spends credits from budget, free tasks first; when the estimate is above max_credits, nothing is charged and only a free task can pay. Needs a request_id of the caller's choosing: repeating it returns the first task and charges nothing.",
+      "description": "Queues a synthetic CT or brain MRI scan, or a CT body mask with no image, with MAISI-v2 (model nv_generate_ctmr, no input scan) and returns the task and what was charged. Spends credits from budget, free tasks first; when the estimate is above max_credits, nothing is charged and only a free task can pay. Needs a request_id of the caller's choosing: repeating it returns the first task and charges nothing.",
       "servers": ["local", "hosted"],
       "inputSchema": {
         "type": "object",
         "required": ["model", "task", "params", "budget", "max_credits", "request_id"],
         "properties": {
           "model": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9._-]+$", "description": "The generative model id, nv_generate_ctmr, as list_models lists it."},
-          "task": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9._-]+$", "description": "rflow-ct (synthetic CT) or rflow-mr-brain (synthetic brain MRI)."},
+          "task": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9._-]+$", "description": "rflow-ct (synthetic CT), rflow-mr-brain (synthetic brain MRI) or rflow-mask (a CT body mask with no image)."},
           "params": {"type": "object", "maxProperties": 30, "description": "The generation's settings as list_models describes them, for example {\"mode\": \"image-only\", \"output_size\": [256, 256, 128], \"spacing\": [1.5, 1.5, 2.0]}."},
           "budget": {"type": "string", "pattern": "^(personal|free|lab:[1-9][0-9]{0,17})$", "description": "personal, free or lab:<id>, as get_budgets lists them. Free tasks pay first; free queues the task only when a free task pays for it."},
           "max_credits": {"type": "number", "minimum": 0, "maximum": 1000000, "description": "The most this call may charge, in credits. With 0 only a free task can pay."},

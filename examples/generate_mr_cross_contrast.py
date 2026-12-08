@@ -7,7 +7,8 @@ import nalvera
 
 task = nalvera.generate(
     model="nv_generate_ctmr",           # required. See: nalvera.models()
-    task="rflow-mr-brain",              # required. Options: "rflow-ct" | "rflow-mr-brain"
+    task="rflow-mr-brain",              # required. Options: "rflow-ct" | "rflow-mr-brain" |
+                                        # "rflow-mask"
     params={
         "mode": "cross-contrast",       # required. Options: "image-only" | "cross-contrast"
         "contrasts": ["T1", "T2", "FLAIR"],  # required: two or more for cross-contrast.

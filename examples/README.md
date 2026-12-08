@@ -83,6 +83,7 @@ The table at the end lists every setting once.
 | Generate a CT with its anatomy label map | [generate_ct_with_mask.py](generate_ct_with_mask.py) |
 | Generate a synthetic brain MRI | [generate_mr.py](generate_mr.py) |
 | Generate one brain MRI in several contrasts | [generate_mr_cross_contrast.py](generate_mr_cross_contrast.py) |
+| Generate a CT body mask with no image | [generate_body_mask.py](generate_body_mask.py) |
 | Generate several volumes in one task | [generate_several_volumes.py](generate_several_volumes.py) |
 | Download one file of a generation (the mask) | [download_one_part_of_a_generation.py](download_one_part_of_a_generation.py) |
 | Learn what a generation costs before queueing it | [estimate_a_generation.py](estimate_a_generation.py) |

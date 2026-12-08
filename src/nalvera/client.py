@@ -1688,7 +1688,9 @@ class Client:
             Required. A generative model from ``models()``:
             ``"nv_generate_ctmr"``.
         ``task``
-            Required. Options: ``"rflow-ct"`` or ``"rflow-mr-brain"``.
+            Required. Options: ``"rflow-ct"``, ``"rflow-mr-brain"`` or
+            ``"rflow-mask"`` (a CT body mask with no image; its result holds
+            the mask and a label table, ``parts`` ``["mask", "labels"]``).
         ``params``
             Default None (no settings). The settings, such as
             ``{"mode": "image-only", "output_size": [256, 256, 128],

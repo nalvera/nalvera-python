@@ -473,6 +473,23 @@ def test_a_generation_with_several_files_downloads_as_one_zip(ex, name, parts):
         assert len(files.namelist()) == len(parts)
 
 
+@covers("generate_body_mask.py")
+def test_generate_a_body_mask(ex):
+    """A mask-only result: the mask and its label table, as one ZIP."""
+    ex.run("generate_body_mask.py")
+    task = _generation(ex)
+    params = task["body"]["params"]
+    assert task["task"] == "rflow-mask" and params["mode"] == "mask-only"
+    assert params["demographics"] == {"age": 55, "sex": "F", "bmi": 27.5, "height": 168}
+    assert params["controllable_anatomy_size"] == [["liver", 0.6]]
+    assert task["parts"] == ["mask", "labels"]
+    [archive] = ex.files("generated")
+    assert archive == "body-mask-01__nv_generate_ctmr__rflow-mask.zip"
+    with zipfile.ZipFile(ex.dir / "generated" / archive) as files:
+        names = sorted(files.namelist())
+    assert len(names) == 2 and names[0].endswith("_labels.csv") and names[1].endswith("_mask.nii.gz")
+
+
 @covers("generate_several_volumes.py")
 def test_several_volumes_in_one_task(ex):
     ex.run("generate_several_volumes.py")
@@ -1140,6 +1157,14 @@ def _generation_help_source(api_v1: Path) -> Dict[str, Dict[str, Any]]:
                         pass
             elif isinstance(node, ast.AugAssign):
                 target["rules"] = list(target.get("rules", [])) + ast.literal_eval(node.value)
+            elif isinstance(node, ast.Return) and isinstance(node.value, ast.Dict):
+                # A task that returns its own help (the Body mask) instead of base.
+                target.clear()
+                for key, value in zip(node.value.keys, node.value.values):
+                    try:
+                        target[key.value] = ast.literal_eval(value)
+                    except ValueError:
+                        pass
 
     for node in function.body:
         if isinstance(node, ast.If):
@@ -1164,6 +1189,15 @@ def test_the_fake_server_lists_what_the_real_route_lists():
         k: list(v) for k, v in jobs["_NVGEN_CT_TUMORS_BY_REGION"].items()}
     assert fake_server.NVGEN_MR_CFG_DEFAULT == jobs["_NVGEN_MR_CFG_DEFAULT"]
     assert fake_server.NVGEN_MR_CONTRASTS == list(contrasts)
+    assert fake_server.NVGEN_MASK_SIZE == list(jobs["_NVGEN_MASK_SIZE"])
+    assert fake_server.NVGEN_MASK_XY_SPACING == list(jobs["_NVGEN_MASK_XY_SPACING"])
+    assert fake_server.NVGEN_MASK_Z_SPACING == list(jobs["_NVGEN_MASK_Z_SPACING"])
+    assert fake_server.NVGEN_MASK_ANATOMY == list(jobs["_NVGEN_MASK_ANATOMY"])
+    assert fake_server.NVGEN_MASK_SEX == list(jobs["_NVGEN_MASK_SEX"])
+    assert fake_server.NVGEN_MASK_DEMOG_ORDER == list(jobs["_NVGEN_MASK_DEMOG_ORDER"])
+    assert fake_server.NVGEN_MASK_DEMOGRAPHICS == {
+        name: (v["min"], v["max"], tuple(v["trained"]))
+        for name, v in jobs["_NVGEN_MASK_DEMOGRAPHICS"].items()}
     real = _generation_help_source(root / "backend" / "routes" / "api_v1.py")
     for task, listed in real.items():
         mine = fake_server.generation_help(task)

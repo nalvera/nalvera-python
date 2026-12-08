@@ -9,7 +9,8 @@ import nalvera
 
 task = nalvera.generate(
     model="nv_generate_ctmr",           # required. See: nalvera.models()
-    task="rflow-ct",                    # required. Options: "rflow-ct" | "rflow-mr-brain"
+    task="rflow-ct",                    # required. Options: "rflow-ct" | "rflow-mr-brain" |
+                                        # "rflow-mask"
     params={
         "mode": "image-only",           # required. Options: "image-only" | "image-mask"
         "output_size": [256, 256, 128],  # required. Options: [X, X, Z], X from 128 | 256 |

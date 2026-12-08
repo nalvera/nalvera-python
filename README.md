@@ -78,7 +78,7 @@ paths
 
 ## Which medical image segmentation models can I run from Python?
 
-TotalSegmentator, MOOSE, NV-Segment-CT, MRSegmentator and MuscleMap outline organs, bones, vessels and muscles on CT or MRI. Merlin and NV-Reason-CT write research reports from CT, and MAISI-v2 generates synthetic CT and brain MRI. `nalvera.models()` lists the models and tasks your account may run, with their prices.
+TotalSegmentator, MOOSE, NV-Segment-CT, MRSegmentator and MuscleMap outline organs, bones, vessels and muscles on CT or MRI. Merlin and NV-Reason-CT write research reports from CT, and MAISI-v2 generates synthetic CT, brain MRI and CT body masks. `nalvera.models()` lists the models and tasks your account may run, with their prices.
 
 | Model | `model` value | Scan | Result |
 |---|---|---|---|
@@ -90,7 +90,7 @@ TotalSegmentator, MOOSE, NV-Segment-CT, MRSegmentator and MuscleMap outline orga
 | MuscleMap MRI | `musclemap` | MRI | label maps (NIfTI) |
 | Merlin | `merlin` | abdominal CT | text and numeric arrays |
 | NV-Reason-CT | `nv_reason_ct` | chest or abdominal CT | a written report |
-| MAISI-v2 | `nv_generate_ctmr` | none | a synthetic CT or brain MRI volume |
+| MAISI-v2 | `nv_generate_ctmr` | none | a synthetic CT or brain MRI volume, or a CT body mask |
 
 [//]: # (quote: examples/list_models_and_tasks.py lines 6-9)
 
@@ -159,9 +159,9 @@ nalvera.download(nalvera.wait(tasks), out="results")  # default: "results"
 
 ## How do I generate synthetic CT or MRI?
 
-MAISI-v2 (`nv_generate_ctmr`) generates a synthetic CT or brain MRI volume from settings, with no input scan. `nalvera.models()` lists every setting and its range for the tasks `rflow-ct` (CT) and `rflow-mr-brain` (brain MRI).
+MAISI-v2 (`nv_generate_ctmr`) generates a synthetic CT or brain MRI volume from settings, with no input scan. `nalvera.models()` lists every setting and its range for the tasks `rflow-ct` (CT), `rflow-mr-brain` (brain MRI) and `rflow-mask` (a CT body mask with no image, saved with its label table: `examples/generate_body_mask.py`).
 
-[//]: # (quote: examples/generate_ct.py lines 6-28)
+[//]: # (quote: examples/generate_ct.py lines 6-29)
 
 ```python
 import nalvera
@@ -169,7 +169,8 @@ import nalvera
 nalvera.login()                         # asks, or reads the environment
 task = nalvera.generate(
     model="nv_generate_ctmr",           # required. See: nalvera.models()
-    task="rflow-ct",                    # required. Options: "rflow-ct" | "rflow-mr-brain"
+    task="rflow-ct",                    # required. Options: "rflow-ct" | "rflow-mr-brain" |
+                                        # "rflow-mask"
     params={
         "mode": "image-only",           # required. Options: "image-only" | "image-mask"
         "output_size": [256, 256, 128],  # required. Options: [X, X, Z], X from 128 | 256 |
@@ -820,6 +821,7 @@ The `examples/` folder of the source distribution holds each one.
 | Generation | Generate a CT with its anatomy label map | `generate_ct_with_mask.py` |
 | Generation | Generate a synthetic brain MRI | `generate_mr.py` |
 | Generation | Generate one brain MRI in several contrasts | `generate_mr_cross_contrast.py` |
+| Generation | Generate a CT body mask with no image | `generate_body_mask.py` |
 | Generation | Generate several volumes in one task | `generate_several_volumes.py` |
 | Generation | Download one file of a generation (the mask) | `download_one_part_of_a_generation.py` |
 | Generation | Learn what a generation costs before queueing it | `estimate_a_generation.py` |

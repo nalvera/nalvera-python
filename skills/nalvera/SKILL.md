@@ -72,7 +72,7 @@ print(paths)                       # results/ct_scan__totalsegmentator_ct__total
 | MuscleMap MRI | `musclemap` | MRI | label maps (NIfTI) |
 | Merlin | `merlin` | abdominal CT | text and numeric arrays |
 | NV-Reason-CT | `nv_reason_ct` | chest or abdominal CT | a written report |
-| MAISI-v2 | `nv_generate_ctmr` | none | a synthetic CT or brain MRI volume |
+| MAISI-v2 | `nv_generate_ctmr` | none | a synthetic CT or brain MRI volume, or a CT body mask |
 
 ## What to call for what
 
@@ -90,6 +90,7 @@ The examples are in the `examples/` folder of the package repository. `help(nalv
 | Download results | `nalvera.download(tasks, out=...)` | `download_results.py` |
 | Open a NIfTI result and measure its labels | `nibabel.load(path)` | `organ_volumes_from_result.py` |
 | Generate a synthetic scan | `nalvera.generate(model, task, params=...)` | `generate_ct.py` |
+| Generate a CT body mask (no image) | `nalvera.generate("nv_generate_ctmr", "rflow-mask", params=...)` | `generate_body_mask.py` |
 | List and cancel tasks | `nalvera.tasks()`, `nalvera.cancel(tasks)` | `list_platform_tasks.py`, `cancel_tasks.py` |
 | Encrypt uploads | `encrypt=True` in `nalvera.run` | `encrypted_upload.py` |
 

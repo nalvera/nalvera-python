@@ -7,7 +7,8 @@ import nalvera
 
 task = nalvera.generate(
     model="nv_generate_ctmr",           # required. See: nalvera.models()
-    task="rflow-ct",                    # required. Options: "rflow-ct" | "rflow-mr-brain"
+    task="rflow-ct",                    # required. Options: "rflow-ct" | "rflow-mr-brain" |
+                                        # "rflow-mask"
     params={
         "mode": "image-mask",           # required. Options: "image-only" | "image-mask"
         "body_region": ["abdomen"],     # required for image-mask, one region. Options: "head" |

@@ -424,6 +424,9 @@ def _check_generation(setting: _Setting, comment: Comment, constants: Dict[str, 
     elif name == "skull_stripped":
         if sorted(w for w in words(options) if w in ("True", "False")) != ["False", "True"]:
             problems.append("skull_stripped is False | True")
+    elif name == "output_size" and task == "rflow-mask":       # one size
+        if [int(n) for n in re.findall(r"\d+", options)] != help_["defaults"]["output_size"]:
+            problems.append(f"the size is {help_['defaults']['output_size']}")
     elif name == "output_size":
         xy = re.search(r"X from ([\d |]+)", options)
         z = re.search(r"Z from ([\d |]+)", options)
@@ -431,9 +434,22 @@ def _check_generation(setting: _Setting, comment: Comment, constants: Dict[str, 
                 != help_["xy_sizes"] or [int(n) for n in re.findall(r"\d+", z.group(1))] \
                 != help_["z_sizes"]:
             problems.append(f"sizes are X from {help_['xy_sizes']}, Z from {help_['z_sizes']}")
+    elif name == "spacing" and "xy" in help_["spacing_mm"]:   # X/Y and Z ranges of their own
+        number = r"(-?\d+(?:\.\d+)?)"
+        found = [re.search(rf"\b{axis} {number} to {number}", options) for axis in ("S", "Sz")]
+        wanted = [help_["spacing_mm"][axis] for axis in ("xy", "z")]
+        if not all(found) or [(float(m.group(1)), float(m.group(2))) for m in found] \
+                != [(w["min"], w["max"]) for w in wanted]:
+            problems.append(f"spacing is {help_['spacing_mm']}")
     elif name == "spacing":
         if number_range(options) != (help_["spacing_mm"]["min"], help_["spacing_mm"]["max"]):
             problems.append(f"spacing is {help_['spacing_mm']}")
+    elif name == "controllable_anatomy_size" and "anatomy_size" in help_:
+        size = help_["anatomy_size"]
+        if number_range(options) != (size["min"], size["max"]):
+            problems.append(f"the size is from {size['min']} to {size['max']}")
+    elif name == "demographics" and "demographics" in help_:
+        pass                                    # each value is explained beside it
     elif name in SCHEMA_RANGES:
         if options and number_range(options) != tuple(float(n) for n in SCHEMA_RANGES[name]):
             problems.append(f"{name} is from {SCHEMA_RANGES[name]}")

@@ -30,6 +30,7 @@ include examples/encrypted_upload.py
 include examples/estimate_a_generation.py
 include examples/estimate_before_uploading.py
 include examples/follow_queue.py
+include examples/generate_body_mask.py
 include examples/generate_ct.py
 include examples/generate_ct_with_mask.py
 include examples/generate_mr.py

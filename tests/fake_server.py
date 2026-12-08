@@ -175,6 +175,7 @@ CATALOG: List[Tuple[str, str, str, str, str, List[Tuple[str, str, bool, Optional
         ("rflow-ct", "CT generation — image / image + mask", True, "CT", 0.008, ".nii.gz"),
         ("rflow-mr-brain", "MRI brain generation — image / cross-contrast", False, "MRI", 0.008,
          ".nii.gz"),
+        ("rflow-mask", "Body mask", False, "CT", 0.008, ".nii.gz"),
     ]),
     ("merlin", "Merlin — 3D Abdominal CT Vision-Language", "1.0", "CT", "img3-txt", [
         ("report", "Radiology report", False, None, 0.008, ".txt"),
@@ -214,12 +215,26 @@ NVGEN_CT_TUMOURS_BY_REGION = {
 }
 NVGEN_MR_CONTRASTS = ["T1", "T2", "FLAIR", "SWI"]
 NVGEN_MR_CFG_DEFAULT = 2.0
+# The Body mask (rflow-mask): jobs.py _NVGEN_MASK_*. One size, its own spacing
+# limits, one organ or tumour size, and the person's values.
+NVGEN_MASK_SIZE = [256, 256, 256]
+NVGEN_MASK_XY_SPACING = [1.5, 3.0]
+NVGEN_MASK_Z_SPACING = [0.5, 5.0]
+NVGEN_MASK_ANATOMY = ["liver", "spleen", "stomach", "pancreas", "colon", "left kidney",
+                      "right kidney", "lung", "gallbladder", "lung tumor", "pancreatic tumor",
+                      "hepatic tumor", "colon cancer primaries", "bone lesion"]
+#: name → (min, max, trained range); sex is "M" or "F".
+NVGEN_MASK_DEMOGRAPHICS = {"age": (0, 120, (19, 87)), "weight": (0, 200, (22, 144)),
+                           "bmi": (0, 75, (18, 63)), "height": (0, 200, (160, 190))}
+NVGEN_MASK_SEX = ["M", "F"]
+NVGEN_MASK_DEMOG_ORDER = ["age", "sex", "weight", "bmi", "height"]
 #: Limits of backend/schemas.py::GenerateJobRequest that the listing does not name.
 GENERATION_LIMITS = {"num_output_samples": (1, 64), "seed": (0, 2147483647),
                      "num_inference_steps": (1, 1000), "cfg_guidance_scale": (0.0, 20.0)}
 #: GenerateJobRequest's own defaults for the fields the listing gives none for.
 GENERATION_SCHEMA_DEFAULTS = {"body_region": [], "anatomy_list": [], "contrasts": [],
-                              "skull_stripped": False, "controllable_anatomy_size": []}
+                              "skull_stripped": False, "controllable_anatomy_size": [],
+                              "demographics": None}
 GENERATION_REQUIRED = ("mode", "output_size", "spacing")
 #: GET /api/v1/tasks: the accepted ``state`` values and ``limit`` range.
 TASK_LIST_STATES = ("active", "finished", "all")
@@ -250,6 +265,70 @@ def generation_help(task: str) -> Optional[Dict[str, Any]]:
         base["rules"] += ["image-only takes exactly one contrast; cross-contrast at least two",
                           "at Z 256 the size must be 256 x 256 x 256"]
         return base
+    if task == "rflow-mask":
+        demographics: Dict[str, Any] = {}
+        for name in NVGEN_MASK_DEMOG_ORDER:
+            if name == "sex":
+                demographics[name] = list(NVGEN_MASK_SEX)
+            else:
+                low, high, trained = NVGEN_MASK_DEMOGRAPHICS[name]
+                demographics[name] = {"min": low, "max": high, "trained": list(trained)}
+        return {
+            "modes": ["mask-only"],
+            "xy_sizes": [NVGEN_MASK_SIZE[0]], "z_sizes": [NVGEN_MASK_SIZE[2]],
+            "spacing_mm": {"xy": dict(zip(("min", "max"), NVGEN_MASK_XY_SPACING)),
+                           "z": dict(zip(("min", "max"), NVGEN_MASK_Z_SPACING))},
+            "anatomy": list(NVGEN_MASK_ANATOMY),
+            "anatomy_size": {"min": 0.0, "max": 1.0},
+            "demographics": demographics,
+            "rules": ["output_size is [256, 256, 256]",
+                      "spacing is [X, Y, Z] in mm with X equal to Y",
+                      "controllable_anatomy_size holds at most one [name, size] entry",
+                      "demographics takes one of weight and bmi",
+                      "trained is the range the model learned from; values outside it are accepted"],
+            "defaults": {"output_size": list(NVGEN_MASK_SIZE), "spacing": [1.5, 1.5, 2.0],
+                         "num_output_samples": 1, "seed": 0,
+                         "num_inference_steps": 100, "cfg_guidance_scale": 2.0},
+        }
+    return None
+
+
+def _check_body_mask(p: Dict[str, Any], size: List[int], sxy: float) -> Optional[str]:
+    """The rflow-mask branch of jobs._build_gen_params: the refusal or None."""
+    if p["mode"] != "mask-only":
+        return "mode for rflow-mask must be 'mask-only'."
+    if size != NVGEN_MASK_SIZE:
+        return "The Body mask is 256 × 256 × 256 voxels."
+    if not NVGEN_MASK_XY_SPACING[0] <= sxy <= NVGEN_MASK_XY_SPACING[1]:
+        return "Body mask spacing X and Y must be between {} and {} mm.".format(*NVGEN_MASK_XY_SPACING)
+
+    def number(value: Any) -> bool:
+        return isinstance(value, (int, float)) and not isinstance(value, bool) \
+            and value == value and abs(value) != float("inf")
+
+    anatomy = p.get("controllable_anatomy_size") or []
+    if len(anatomy) > 1:
+        return "The Body mask takes at most one organ or tumour size."
+    for entry in anatomy:
+        if not isinstance(entry, list) or len(entry) != 2 or entry[0] not in NVGEN_MASK_ANATOMY:
+            return f"The organ or tumour must be one of {NVGEN_MASK_ANATOMY}."
+        if not number(entry[1]) or not 0.0 <= entry[1] <= 1.0:
+            return f"The {entry[0]} size must be a number from 0 to 1."
+    demographics = p.get("demographics") or {}
+    if not isinstance(demographics, dict):
+        return "params.demographics: a mapping"
+    for name, value in demographics.items():
+        if name not in NVGEN_MASK_DEMOG_ORDER:
+            return "demographics takes age, sex, weight, bmi and height."
+        if name == "sex":
+            if not isinstance(value, str) or value.upper() not in NVGEN_MASK_SEX:
+                return "sex must be 'M' or 'F'."
+        else:
+            low, high, _trained = NVGEN_MASK_DEMOGRAPHICS[name]
+            if not number(value) or not low <= value <= high:
+                return f"{name} must be a number from {low} to {high}."
+    if "weight" in demographics and "bmi" in demographics:
+        return "demographics takes one of weight and bmi."
     return None
 
 
@@ -343,11 +422,24 @@ def check_generation(task: str, params: Any) -> Tuple[Optional[str], List[str]]:
         if mode == "cross-contrast" and len(contrasts) < 2:
             return "cross-contrast MR needs at least two contrasts.", []
         images, masks = samples * len(contrasts), 0
+    elif task == "rflow-mask":
+        refusal = _check_body_mask(p, [x, y, z], sx)
+        if refusal:
+            return refusal, []
+        # A mask-only result (gen_outputs._mask_only_parts): a mask per sample,
+        # then the label table.
+        return None, [f"mask{n if n > 1 else ''}" for n in range(1, samples + 1)] + ["labels"]
     else:
         return f"model task {task!r} is not a known generative task.", []
+    if demographics_given(p):
+        return "demographics apply to the Body mask task (rflow-mask) only.", []
     keys = ["image"] + [f"mask{n if n > 1 else ''}" for n in range(1, masks + 1)] \
         + [f"image{n}" for n in range(2, images + 1)]
     return None, keys if len(keys) > 1 else []
+
+
+def demographics_given(p: Dict[str, Any]) -> bool:
+    return bool(p.get("demographics"))
 
 
 class FakeNalvera:
@@ -924,16 +1016,25 @@ class _Handler(BaseHTTPRequestHandler):
         import io
         import zipfile
         stem = f"NV-Generate_{record['task']}_{record['id']}"
+        # The label table of a mask-only result is a CSV (jobs._serve_label_table).
+        table = b"label,name\n1,liver\n200,body (other tissue)\n"
         if part is not None:
             if part not in record["parts"]:
                 return 404, error_body("not_found"), {}
+            if part == "labels":
+                return 200, table, {
+                    "Content-Disposition": f'attachment; filename="{stem}_labels.csv"',
+                    "Content-Type": "text/csv; charset=utf-8"}
             return 200, self.fake.result_bytes, {
                 "Content-Disposition": f'attachment; filename="{stem}_{part}.nii.gz"',
                 "Content-Type": "application/gzip"}
         buffer = io.BytesIO()
         with zipfile.ZipFile(buffer, "w") as archive:
             for key in record["parts"]:
-                archive.writestr(f"{stem}_{key}.nii.gz", self.fake.result_bytes)
+                if key == "labels":
+                    archive.writestr(f"{stem}_labels.csv", table)
+                else:
+                    archive.writestr(f"{stem}_{key}.nii.gz", self.fake.result_bytes)
         return 200, buffer.getvalue(), {
             "Content-Disposition": f'attachment; filename="{stem}.zip"',
             "Content-Type": "application/zip"}

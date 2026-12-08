@@ -8,7 +8,8 @@ import nalvera
 nalvera.login()                         # asks, or reads the environment
 task = nalvera.generate(
     model="nv_generate_ctmr",           # required. See: nalvera.models()
-    task="rflow-mr-brain",              # required. Options: "rflow-ct" | "rflow-mr-brain"
+    task="rflow-mr-brain",              # required. Options: "rflow-ct" | "rflow-mr-brain" |
+                                        # "rflow-mask"
     params={
         "mode": "image-only",           # required. Options: "image-only" | "cross-contrast"
         "contrasts": ["T1"],            # required: one for image-only.

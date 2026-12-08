@@ -1,6 +1,6 @@
 """Generations: tasks that make new images from settings, with no input scan
-(MAISI-v2, model ``nv_generate_ctmr``, tasks ``rflow-ct`` and
-``rflow-mr-brain``).
+(MAISI-v2, model ``nv_generate_ctmr``, tasks ``rflow-ct``, ``rflow-mr-brain``
+and ``rflow-mask``, a CT body mask with no image).
 
 The settings go to the server as they are; the server checks them and its
 explanation of a refusal is shown unchanged. ``nalvera models --model
