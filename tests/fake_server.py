@@ -71,7 +71,7 @@ def error_body(code: str, detail: Optional[str] = None, **extra: Any) -> Dict[st
 
 
 DEFAULT_MODELS: List[Dict[str, Any]] = [
-    {"id": "totalsegmentator_ct", "name": "TotalSegmentator CT", "version": "2.18.0",
+    {"id": "totalsegmentator_ct", "name": "TotalSegmentator CT", "version": "3.1.0-pre",
      "modality": ["CT"], "type": "img3-seg3", "generative": False, "needs_scan": True,
      "price_eur_per_mvoxel": 0.006,
      "tasks": [
@@ -111,7 +111,7 @@ DEFAULT_SCRIPT: List[Tuple[str, Optional[int]]] = [
 # None, price in EUR per million voxels, the result file's extension).
 CATALOG: List[Tuple[str, str, str, str, str, List[Tuple[str, str, bool, Optional[str],
                                                          float, str]]]] = [
-    ("totalsegmentator_ct", "TotalSegmentator CT", "2.18.0", "CT", "img3-seg3", [
+    ("totalsegmentator_ct", "TotalSegmentator CT", "3.1.0-pre", "CT", "img3-seg3", [
         ("total", "Total — full body", True, None, 0.012, ".nii.gz"),
         ("lung_vessels", "Lung vessels & airways", False, None, 0.01, ".nii.gz"),
         ("body", "Body outline", False, None, 0.01, ".nii.gz"),
@@ -139,7 +139,7 @@ CATALOG: List[Tuple[str, str, str, str, str, List[Tuple[str, str, bool, Optional
         ("vertebrae_pp_refined", "Vertebrae — per-vertebra bodies (refined borders)", False,
          "CT", 0.012, ".nii.gz"),
     ]),
-    ("totalsegmentator_mr", "TotalSegmentator MRI", "2.18.0", "MRI", "img3-seg3", [
+    ("totalsegmentator_mr", "TotalSegmentator MRI", "3.1.0-pre", "MRI", "img3-seg3", [
         ("total_mr", "Total — full body", True, None, 0.012, ".nii.gz"),
         ("body_mr", "Body outline", False, None, 0.012, ".nii.gz"),
         ("vertebrae_mr", "Vertebrae", False, None, 0.01, ".nii.gz"),
