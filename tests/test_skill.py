@@ -36,6 +36,12 @@ def _rows(block: str) -> list:
     return [line for line in block.splitlines() if line.startswith("| ")]
 
 
+def _unlinked(row: str) -> str:
+    """A table row with each Markdown link reduced to its text: the README links a
+    model's name to its page on Nalvera.AI, the skill names the model only."""
+    return re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", row)
+
+
 # ── the format ────────────────────────────────────────────────────────────────
 def test_the_front_matter_follows_the_agent_skills_format():
     assert FRONT.startswith("---\n")
@@ -79,7 +85,8 @@ def test_the_first_rules_are_the_readmes_word_for_word():
 
 
 def test_the_models_and_what_is_not_offered_are_the_readmes():
-    readme_models = [row for row in _rows(README) if re.match(r"\| [^|]+ \| `[a-z0-9_]+` \|", row)]
+    readme_models = [_unlinked(row) for row in _rows(README)
+                     if re.match(r"\| [^|]+ \| `[a-z0-9_]+` \|", row)]
     skill_models = [row for row in _rows(_section(BODY, "Models")) if "`model` value" not in row
                     and not row.startswith("|---")]
     assert skill_models and skill_models == readme_models[:len(skill_models)]

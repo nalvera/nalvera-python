@@ -5,7 +5,7 @@ Run CT segmentation, MRI segmentation, research reports and synthetic CT or MRI 
 - **Install**: `pip install nalvera`, for Python 3.10 or later
 - **Sign in**: `nalvera.login("you@university.org", "nvk_...")`, with an API key from Settings → API
 - **Formats**: NIfTI files (`.nii`, `.nii.gz`) and DICOM folders
-- **Models**: TotalSegmentator, MOOSE, NV-Segment-CT, MRSegmentator, MuscleMap, Merlin, NV-Reason-CT and MAISI-v2
+- **Models**: [TotalSegmentator](https://nalvera.ai/model/totalsegmentator_ct), [MOOSE](https://nalvera.ai/model/moose_v3_clinical), [NV-Segment-CT](https://nalvera.ai/model/nv_segment_ct), [MRSegmentator](https://nalvera.ai/model/mrsegmentator), [MuscleMap](https://nalvera.ai/model/musclemap), [Merlin](https://nalvera.ai/model/merlin), [NV-Reason-CT](https://nalvera.ai/model/nv_reason_ct) and [MAISI-v2](https://nalvera.ai/model/nv_generate_ctmr)
 - **Anonymized on your computer**: file names, header text and header extensions are removed before upload; faces and burned-in text stay
 - **Budgets**: free AI tasks first, then your personal credits or a lab's budget, with an optional spending cap
 - **Access**: any verified Nalvera.AI account, the free Guest plan included; switch API access on under Settings → API
@@ -82,15 +82,15 @@ TotalSegmentator, MOOSE, NV-Segment-CT, MRSegmentator and MuscleMap outline orga
 
 | Model | `model` value | Scan | Result |
 |---|---|---|---|
-| TotalSegmentator CT | `totalsegmentator_ct` | CT | label maps (NIfTI) |
-| TotalSegmentator MRI | `totalsegmentator_mr` | MRI | label maps (NIfTI) |
-| MOOSE CT | `moose_v3_clinical` | CT | label maps (NIfTI) |
-| NV-Segment-CT | `nv_segment_ct` | CT | label maps (NIfTI) |
-| MRSegmentator | `mrsegmentator` | MRI or CT | label maps (NIfTI) |
-| MuscleMap MRI | `musclemap` | MRI | label maps (NIfTI) |
-| Merlin | `merlin` | abdominal CT | text and numeric arrays |
-| NV-Reason-CT | `nv_reason_ct` | chest or abdominal CT | a written report |
-| MAISI-v2 | `nv_generate_ctmr` | none | a synthetic CT or brain MRI volume, or a CT body mask |
+| [TotalSegmentator CT](https://nalvera.ai/model/totalsegmentator_ct) | `totalsegmentator_ct` | CT | label maps (NIfTI) |
+| [TotalSegmentator MRI](https://nalvera.ai/model/totalsegmentator_mr) | `totalsegmentator_mr` | MRI | label maps (NIfTI) |
+| [MOOSE CT](https://nalvera.ai/model/moose_v3_clinical) | `moose_v3_clinical` | CT | label maps (NIfTI) |
+| [NV-Segment-CT](https://nalvera.ai/model/nv_segment_ct) | `nv_segment_ct` | CT | label maps (NIfTI) |
+| [MRSegmentator](https://nalvera.ai/model/mrsegmentator) | `mrsegmentator` | MRI or CT | label maps (NIfTI) |
+| [MuscleMap MRI](https://nalvera.ai/model/musclemap) | `musclemap` | MRI | label maps (NIfTI) |
+| [Merlin](https://nalvera.ai/model/merlin) | `merlin` | abdominal CT | text and numeric arrays |
+| [NV-Reason-CT](https://nalvera.ai/model/nv_reason_ct) | `nv_reason_ct` | chest or abdominal CT | a written report |
+| [MAISI-v2](https://nalvera.ai/model/nv_generate_ctmr) | `nv_generate_ctmr` | none | a synthetic CT or brain MRI volume, or a CT body mask |
 
 [//]: # (quote: examples/list_models_and_tasks.py lines 6-9)
 
@@ -861,6 +861,8 @@ The `examples/` folder of the source distribution holds each one.
 - Python API: https://nalvera.ai/python-api
 - Examples: https://nalvera.ai/python-api-examples
 - Documentation: https://nalvera.ai/documentation
+- Models: https://nalvera.ai/models
+- Browser tools for DICOM and NIfTI files, no account: https://nalvera.ai/tools
 - Source code: https://github.com/nalvera/nalvera-python
 - Issues: https://github.com/nalvera/nalvera-python/issues
 - Pricing: https://nalvera.ai/pricing
