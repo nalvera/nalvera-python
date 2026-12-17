@@ -5,7 +5,7 @@ Run CT segmentation, MRI segmentation, research reports and synthetic CT or MRI 
 - **Install**: `pip install nalvera`, for Python 3.10 or later
 - **Sign in**: `nalvera.login("you@university.org", "nvk_...")`, with an API key from Settings → API
 - **Formats**: NIfTI files (`.nii`, `.nii.gz`) and DICOM folders
-- **Models**: [TotalSegmentator](https://nalvera.ai/model/totalsegmentator_ct), [MOOSE](https://nalvera.ai/model/moose_v3_clinical), [NV-Segment-CT](https://nalvera.ai/model/nv_segment_ct), [MRSegmentator](https://nalvera.ai/model/mrsegmentator), [MuscleMap](https://nalvera.ai/model/musclemap), [Merlin](https://nalvera.ai/model/merlin), [NV-Reason-CT](https://nalvera.ai/model/nv_reason_ct) and [MAISI-v2](https://nalvera.ai/model/nv_generate_ctmr)
+- **Models**: [TotalSegmentator](https://nalvera.ai/model/totalsegmentator_ct), [MOOSE](https://nalvera.ai/model/moose_v3_clinical), [NV-Segment-CT](https://nalvera.ai/model/nv_segment_ct), [MRSegmentator](https://nalvera.ai/model/mrsegmentator), [FennecSeg](https://nalvera.ai/model/fennecseg), [MuscleMap](https://nalvera.ai/model/musclemap), [Merlin](https://nalvera.ai/model/merlin), [NV-Reason-CT](https://nalvera.ai/model/nv_reason_ct) and [MAISI-v2](https://nalvera.ai/model/nv_generate_ctmr)
 - **Anonymized on your computer**: file names, header text and header extensions are removed before upload; faces and burned-in text stay
 - **Budgets**: free AI tasks first, then your personal credits or a lab's budget, with an optional spending cap
 - **Access**: any verified Nalvera.AI account, the free Guest plan included; switch API access on under Settings → API
@@ -78,7 +78,7 @@ paths
 
 ## Which medical image segmentation models can I run from Python?
 
-TotalSegmentator, MOOSE, NV-Segment-CT, MRSegmentator and MuscleMap outline organs, bones, vessels and muscles on CT or MRI. Merlin and NV-Reason-CT write research reports from CT, and MAISI-v2 generates synthetic CT, brain MRI and CT body masks. `nalvera.models()` lists the models and tasks your account may run, with their prices.
+TotalSegmentator, MOOSE, NV-Segment-CT, MRSegmentator, FennecSeg and MuscleMap outline organs, bones, vessels and muscles on CT or MRI. Merlin and NV-Reason-CT write research reports from CT, and MAISI-v2 generates synthetic CT, brain MRI and CT body masks. `nalvera.models()` lists the models and tasks your account may run, with their prices.
 
 | Model | `model` value | Scan | Result |
 |---|---|---|---|
@@ -87,6 +87,7 @@ TotalSegmentator, MOOSE, NV-Segment-CT, MRSegmentator and MuscleMap outline orga
 | [MOOSE CT](https://nalvera.ai/model/moose_v3_clinical) | `moose_v3_clinical` | CT | label maps (NIfTI) |
 | [NV-Segment-CT](https://nalvera.ai/model/nv_segment_ct) | `nv_segment_ct` | CT | label maps (NIfTI) |
 | [MRSegmentator](https://nalvera.ai/model/mrsegmentator) | `mrsegmentator` | MRI or CT | label maps (NIfTI) |
+| [FennecSeg](https://nalvera.ai/model/fennecseg) | `fennecseg` | CT | label maps (NIfTI) |
 | [MuscleMap MRI](https://nalvera.ai/model/musclemap) | `musclemap` | MRI | label maps (NIfTI) |
 | [Merlin](https://nalvera.ai/model/merlin) | `merlin` | abdominal CT | text and numeric arrays |
 | [NV-Reason-CT](https://nalvera.ai/model/nv_reason_ct) | `nv_reason_ct` | chest or abdominal CT | a written report |

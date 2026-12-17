@@ -168,6 +168,17 @@ CATALOG: List[Tuple[str, str, str, str, str, List[Tuple[str, str, bool, Optional
         ("anatomy_ct", "Anatomy (CT)", False, "CT", 0.01, ".nii.gz"),
         ("body_comp", "Body composition", False, "MRI", 0.01, ".nii.gz"),
     ]),
+    ("fennecseg", "FennecSeg", "0.3.1", "CT", "img3-seg3", [
+        ("abdomen", "Abdominal organs", True, "CT", 0.006, ".nii.gz"),
+        ("spine", "Vertebrae", False, "CT", 0.006, ".nii.gz"),
+        ("thorax", "Lungs, trachea and heart", False, "CT", 0.006, ".nii.gz"),
+        ("ribs", "Ribs and sternum", False, "CT", 0.006, ".nii.gz"),
+        ("skeleton", "Large bones", False, "CT", 0.006, ".nii.gz"),
+        ("muscles", "Hip and back muscles", False, "CT", 0.006, ".nii.gz"),
+        ("vessels", "Neck, chest and pelvic vessels", False, "CT", 0.006, ".nii.gz"),
+        ("organs", "Brain, bowel and other organs", False, "CT", 0.006, ".nii.gz"),
+        ("limbs", "Arm and leg bones", False, "CT", 0.006, ".nii.gz"),
+    ]),
     ("musclemap", "MuscleMap MRI", "2.0", "MRI", "img3-seg3", [
         ("wholebody", "Whole body", True, None, 0.01, ".nii.gz"),
     ]),

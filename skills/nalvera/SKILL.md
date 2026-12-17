@@ -1,6 +1,6 @@
 ---
 name: nalvera
-description: Runs Nalvera.AI tasks on CT and MRI scans from Python with the nalvera package. Covers CT or MRI segmentation in the cloud (TotalSegmentator, MOOSE, NV-Segment-CT, MRSegmentator, MuscleMap), research reports from CT (Merlin, NV-Reason-CT) and synthetic CT or brain MRI (MAISI-v2). Reads NIfTI files and DICOM folders, and anonymizes each scan on the computer that runs the package before upload. Use when the person mentions Nalvera, nalvera.ai or the nalvera package, or wants CT or MRI segmentation, a research report from a CT or a synthetic scan in the cloud, from a notebook or script. Research use only.
+description: Runs Nalvera.AI tasks on CT and MRI scans from Python with the nalvera package. Covers CT or MRI segmentation in the cloud (TotalSegmentator, MOOSE, NV-Segment-CT, MRSegmentator, FennecSeg, MuscleMap), research reports from CT (Merlin, NV-Reason-CT) and synthetic CT or brain MRI (MAISI-v2). Reads NIfTI files and DICOM folders, and anonymizes each scan on the computer that runs the package before upload. Use when the person mentions Nalvera, nalvera.ai or the nalvera package, or wants CT or MRI segmentation, a research report from a CT or a synthetic scan in the cloud, from a notebook or script. Research use only.
 license: Apache-2.0
 ---
 
@@ -69,6 +69,7 @@ print(paths)                       # results/ct_scan__totalsegmentator_ct__total
 | MOOSE CT | `moose_v3_clinical` | CT | label maps (NIfTI) |
 | NV-Segment-CT | `nv_segment_ct` | CT | label maps (NIfTI) |
 | MRSegmentator | `mrsegmentator` | MRI or CT | label maps (NIfTI) |
+| FennecSeg | `fennecseg` | CT | label maps (NIfTI) |
 | MuscleMap MRI | `musclemap` | MRI | label maps (NIfTI) |
 | Merlin | `merlin` | abdominal CT | text and numeric arrays |
 | NV-Reason-CT | `nv_reason_ct` | chest or abdominal CT | a written report |
