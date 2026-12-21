@@ -6,8 +6,9 @@ package: resumable uploads with offsets, checksums and Upload-Complete,
 every error shape `{"detail", "code", ...}`, idempotent task submits, queue
 positions that change between polls, a rejected scan, result downloads, the
 estimate by `shape`, the budget `free` (`no_free_tasks`), `cancel_requested`,
-`GET /tasks?name=`, and encrypted (NVLT) uploads with the account's
-`encryption_required` switch.
+`GET /tasks?name=`, encrypted (NVLT) uploads with the account's
+`encryption_required` switch, and the radiomic features of a task (asked for
+with it or once it is done, paid beside it, computed after it).
 
 Faults are scripted with ``inject()``: a fixed answer (status, body,
 headers), a dropped connection, or a body cut short, before or after the
@@ -35,6 +36,12 @@ NVLT_MAGIC = b"NVLT"
 _IDEMPOTENCY_RX = re.compile(r"[A-Za-z0-9_-]{1,80}")
 _LABEL_RX = re.compile(r"[A-Za-z0-9 ._-]{1,60}")
 _LAB_RX = re.compile(r"lab:([1-9][0-9]{0,17})")
+
+# Radiomic features: Platform backend/radiomics.py (PRICE_CREDITS, SETS, IMAGE).
+RADIOMICS_CREDITS = 2.0
+RADIOMICS_SETS = ("basic", "full")
+RADIOMICS_IMAGE = "nalvera_radiomics_v1"
+RADIOMICS_KEYS = ("original_firstorder_Mean", "original_shape_MeshVolume", "original_glcm_Contrast")
 
 
 def _base62(number: int, width: int) -> str:
@@ -487,6 +494,13 @@ class FakeNalvera:
         self.private_key: Optional[bytes] = None
         self.public_keys: List[bytes] = []
         self.max_active = 50
+        # Radiomic features: "on"; "off" (the platform's switch: 403
+        # radiomics_unavailable); None, a platform from before them, which ignores
+        # the field and names none of their figures. Each GET of a completed task
+        # moves its features one step along the script.
+        self.radiomics: Optional[str] = "on"
+        self.radiomics_script = ["requested", "computing", "done"]
+        self.max_radiomics = 200
         self.complete_mode = "inline"                 # or "service": 202 uploaded, then polls
         self.script = list(DEFAULT_SCRIPT)
         self.result_bytes = GZIP_MAGIC + b"segmentation" * 100
@@ -589,6 +603,14 @@ class FakeNalvera:
             self.order.append(task_id)
             return task_id
 
+    def features(self, set_: str = "basic", *script: str, **fields: Any) -> Dict[str, Any]:
+        """The radiomic features of a task made with ``add_task(radiomics=)``: the
+        set, their states along the GETs (default: done), and `credits`,
+        `outdated` or `error`."""
+        return {"set": set_, "script": list(script or ("done",)), "step": 0,
+                "credits": RADIOMICS_CREDITS, "outdated": False, "error": None, "key": None,
+                **fields}
+
     # ── state ─────────────────────────────────────────────────────────────────
     def _models_answer(self) -> Dict[str, Any]:
         """GET /api/v1/models: each rate in credits beside the euro rate (a
@@ -646,12 +668,73 @@ class FakeNalvera:
                 "output_kind": record.get("output_kind") or "volume",
                 "parts": (record.get("parts") or None) if state == "completed" else None,
                 "source": record["source"],
-                "cancel_requested": bool(record.get("cancel_requested"))}
+                "cancel_requested": bool(record.get("cancel_requested")),
+                **({} if self.radiomics is None else {"radiomics": self._features_object(record)})}
+
+    def _features_state(self, record: Dict[str, Any]) -> Optional[str]:
+        """requested, computing, done or failed; None when none were asked for."""
+        block = record.get("radiomics")
+        if not block:
+            return None
+        state = block["script"][min(block["step"], len(block["script"]) - 1)]
+        if state in ("requested", "computing") and self._state(record) in ("failed", "cancelled"):
+            return "failed"                      # nothing computes them any more
+        return state
+
+    def _features_object(self, record: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """``radiomics`` of a task object (api_v1._radiomics)."""
+        state, block = self._features_state(record), record.get("radiomics") or {}
+        if state is None:
+            return None
+        lost = self._state(record) in ("failed", "cancelled")
+        return {"state": state, "set": block["set"], "image": RADIOMICS_IMAGE,
+                "outdated": state == "done" and block["outdated"],
+                "error": None if state != "failed" else "The task did not complete." if lost
+                else block["error"] or "The calculation stopped.",
+                "credits": 0.0 if state == "failed" else block["credits"]}
 
     def _advance(self, record: Dict[str, Any]) -> None:
         state = record["script"][min(record["step"], len(record["script"]) - 1)][0]
         if state not in ("completed", "failed", "cancelled"):
             record["step"] = min(record["step"] + 1, len(record["script"]) - 1)
+        elif state == "completed" and record.get("radiomics"):
+            record["radiomics"]["step"] += 1
+
+    # ── radiomic features ─────────────────────────────────────────────────────
+    def _features_refusal(self, asked: Any, model: Dict[str, Any], task: Optional[str]):
+        """api_v1._check_radiomics: the answer that refuses ``asked`` (a set, or None
+        for none) for this model and task, else None."""
+        if asked is None or self.radiomics is None:
+            return None
+        if self.radiomics == "off":
+            return 403, error_body("radiomics_unavailable"), {}
+        chosen = next((t for t in model["tasks"]
+                       if t["id"] == task or (task is None and t["default"])), {})
+        modality = (chosen.get("modality") or model["modality"] or [None])[0]
+        if asked not in RADIOMICS_SETS or model["type"] != "img3-seg3" \
+                or modality not in ("CT", "MR", "MRI"):
+            return 400, error_body("radiomics_invalid"), {}
+        return None
+
+    def _charge(self, credits: float, budget: str, lab: Optional[Dict[str, Any]]
+                ) -> Optional[Dict[str, Any]]:
+        """Pay ``credits``: nothing in a free period, then a free task, then ``budget``
+        (``lab``: its lab). None when it cannot be paid."""
+        if self.free_period or self.free_tasks_left > 0:
+            if not self.free_period:
+                self.free_tasks_left -= 1
+            return {"source": "free", "lab_id": None, "credits": 0.0}
+        if budget == "free":
+            return None
+        if lab is not None:
+            if lab["balance"] < credits:
+                return None
+            lab["balance"] -= credits
+            return {"source": "lab", "lab_id": lab["id"], "credits": credits}
+        if self.personal_credits < credits:
+            return None
+        self.personal_credits -= credits
+        return {"source": "personal", "lab_id": None, "credits": credits}
 
     def _state(self, record: Dict[str, Any]) -> str:
         return record["script"][min(record["step"], len(record["script"]) - 1)][0]
@@ -844,6 +927,9 @@ class _Handler(BaseHTTPRequestHandler):
             model = next((m for m in fake.models if m["id"] == data.get("model")), None)
             if model is None:
                 return 400, error_body("invalid_request", detail="No model with that id."), {}
+            refused = fake._features_refusal(data.get("radiomics"), model, data.get("task"))
+            if refused:
+                return refused
             credits = fake.credits_per_task
             shape = data.get("shape")
             if shape is not None:
@@ -865,6 +951,9 @@ class _Handler(BaseHTTPRequestHandler):
                 refusal, _parts = check_generation(task, data.get("params"))
                 if refusal:
                     return 400, error_body("invalid_request", detail=refusal), {}
+            features = data.get("radiomics") if fake.radiomics is not None else None
+            task_credits, features_credits = credits, RADIOMICS_CREDITS if features else 0.0
+            credits, needed = round(credits + features_credits, 2), 2 if features else 1
             options = [{"budget": "personal", "name": "Personal",
                         "available_credits": fake.personal_credits,
                         "sufficient": fake.personal_credits >= credits}]
@@ -874,11 +963,15 @@ class _Handler(BaseHTTPRequestHandler):
                                     "available_credits": lab["balance"],
                                     "sufficient": lab["balance"] >= credits})
             free_source = "global" if fake.free_period else (
-                "wallet" if fake.free_tasks_left else None)
-            return 200, {"credits": credits,
-                         "free": {"available": free_source is not None, "source": free_source,
-                                  "free_tasks_left": fake.free_tasks_left},
-                         "budgets": options, "suggested": budgets["suggested"]}, {}
+                "wallet" if fake.free_tasks_left >= needed else None)
+            free = {"available": free_source is not None, "source": free_source,
+                    "free_tasks_left": fake.free_tasks_left}
+            answer = {"credits": credits, "free": free, "budgets": options,
+                      "suggested": budgets["suggested"]}
+            if fake.radiomics is not None:
+                answer.update(task_credits=task_credits, radiomics_credits=features_credits)
+                free["tasks_needed"] = needed
+            return 200, answer, {}
         if path == "/api/v1/uploads" or path.startswith("/api/v1/uploads/"):
             refused = self._need("tasks:write")
             return refused or self._uploads(method, path, body)
@@ -887,7 +980,7 @@ class _Handler(BaseHTTPRequestHandler):
             return refused or self._submit(body)
         if method == "GET" and path == "/api/v1/tasks":
             return self._list(query)
-        match = re.fullmatch(r"/api/v1/tasks/([0-9a-f]+)(/cancel|/result)?", path)
+        match = re.fullmatch(r"/api/v1/tasks/([0-9a-f]+)(/cancel|/result|/radiomics)?", path)
         if match:
             record = fake.tasks.get(match.group(1))
             if record is None:
@@ -912,6 +1005,9 @@ class _Handler(BaseHTTPRequestHandler):
                         + [("cancelled", None)]
                     record["step"] = 0
                 return 200, fake._task_object(record), {}
+            if method == "POST" and action == "/radiomics" and fake.radiomics is not None:
+                refused = self._need("tasks:write")
+                return refused or self._ask_features(record, body)
             if method == "GET" and action == "/result":
                 refused = self._need("results:read")
                 if refused:
@@ -920,6 +1016,8 @@ class _Handler(BaseHTTPRequestHandler):
                 if state != "completed":
                     return 409, error_body("not_ready", state=state), {}
                 part = (query.get("part") or [None])[0]
+                if part in ("radiomics", "radiomics-json") and fake.radiomics is not None:
+                    return self._features_result(record, part)
                 if record.get("parts"):
                     return self._parts_result(record, part)
                 data, name = record.get("result") or fake.results.get(
@@ -1050,6 +1148,74 @@ class _Handler(BaseHTTPRequestHandler):
             "Content-Disposition": f'attachment; filename="{stem}.zip"',
             "Content-Type": "application/zip"}
 
+    def _features_result(self, record: Dict[str, Any], part: str):
+        """?part=radiomics (the table) and radiomics-json (jobs.download_result)."""
+        state = self.fake._features_state(record)
+        if state in ("requested", "computing"):
+            return 409, error_body("not_ready", state=state), {}
+        if state != "done":
+            return 404, error_body("not_found"), {}
+        stem = record["name"].replace(".nii.gz", "")
+        head = {"task": record["id"], "set": record["radiomics"]["set"],
+                "settings_version": "ct.v1", "image": RADIOMICS_IMAGE}
+        structures = [(5, "liver", (62.4, 1504321.7, 3.2)), (1, "spleen", (48.9, 201334.5, 2.7))]
+        if part == "radiomics-json":
+            data = json.dumps({"format": "nalvera-radiomics/2.0", **head, "structures": [
+                {"label": label, "name": name, "status": "ok",
+                 "features": dict(zip(RADIOMICS_KEYS, values))}
+                for label, name, values in structures]}).encode()
+        else:
+            rows = [["task", "label", "structure", "status", "set", "settings_version", "image",
+                     *RADIOMICS_KEYS]]
+            rows += [[head["task"], label, name, "ok", head["set"], head["settings_version"],
+                      head["image"], *values] for label, name, values in structures]
+            data = "".join(",".join(str(v) for v in row) + "\n" for row in rows).encode()
+        kind = "json" if part == "radiomics-json" else "csv"
+        return 200, data, {
+            "Content-Disposition": f'attachment; filename="{stem}_radiomics.{kind}"',
+            "Content-Type": "application/json" if kind == "json" else "text/csv; charset=utf-8"}
+
+    def _ask_features(self, record: Dict[str, Any], body: bytes):
+        """POST /tasks/{id}/radiomics (api_v1.request_radiomics)."""
+        fake, data = self.fake, self._json(body)
+        key = self.headers.get("Idempotency-Key", "")
+        if not _IDEMPOTENCY_RX.fullmatch(key):
+            return 400, error_body("invalid_request"), {}
+        budget = data.get("budget") or "personal"
+        lab = None
+        block = record.get("radiomics")
+        if block and block["key"] == key:
+            return 202, {"task": fake._task_object(record), "charged": block["charged"],
+                         "idempotent_replay": True}, {}
+        if budget not in ("personal", "free"):
+            lab = next((x for x in fake.labs if f"lab:{x['id']}" == budget
+                        and x["member_status"] == "active"), None)
+            if lab is None:
+                return 403, error_body("lab_not_allowed"), {}
+        if fake.radiomics == "off":
+            return 403, error_body("radiomics_unavailable"), {}
+        if fake._state(record) != "completed":
+            return 409, error_body("not_ready", state=fake._state(record)), {}
+        model = next(m for m in fake.models if m["id"] == record["model"])
+        refused = fake._features_refusal(data.get("radiomics") or "", model, record["task"])
+        if refused:
+            return refused
+        if fake._features_state(record) in ("requested", "computing"):
+            return 409, error_body("not_ready", state=fake._features_state(record)), {}
+        waiting = sum(1 for r in fake.tasks.values()
+                      if fake._features_state(r) in ("requested", "computing"))
+        if waiting >= fake.max_radiomics:
+            return 429, error_body("too_many_active_tasks", retry_after=60,
+                                   limit=fake.max_radiomics), {"Retry-After": "60"}
+        charged = fake._charge(RADIOMICS_CREDITS, budget, lab)
+        if charged is None:
+            return 402, error_body("no_free_tasks" if budget == "free" else "insufficient_credits",
+                                   budget=budget), {}
+        record["radiomics"] = fake.features(data["radiomics"], *fake.radiomics_script,
+                                            credits=charged["credits"], key=key, charged=charged)
+        return 202, {"task": fake._task_object(record), "charged": charged,
+                     "idempotent_replay": False}, {}
+
     def _submit(self, body: bytes):
         fake = self.fake
         key = self.headers.get("Idempotency-Key", "")
@@ -1067,6 +1233,9 @@ class _Handler(BaseHTTPRequestHandler):
         task = data.get("task") or next(t["id"] for t in model["tasks"] if t["default"])
         if task not in task_ids:
             return 400, error_body("invalid_request", detail="No task with that id."), {}
+        refused = fake._features_refusal(data.get("radiomics"), model, task)
+        if refused:
+            return refused
         label = data.get("label")
         if label is not None and not _LABEL_RX.fullmatch(label.strip()):
             return 400, error_body("invalid_request"), {}
@@ -1111,23 +1280,22 @@ class _Handler(BaseHTTPRequestHandler):
         if data.get("upload_id"):
             shape = tuple((fake.uploads[data["upload_id"]].get("shape") or [4, 4, 4])[:3])
             credits_due = fake.credits_by_shape.get(shape, fake.credits_per_task)
-        if fake.free_period or fake.free_tasks_left > 0:
-            if not fake.free_period:
-                fake.free_tasks_left -= 1
-            charged = {"source": "free", "lab_id": None, "credits": 0.0}
-        elif budget == "free":
-            # api_v1: nothing queued, nothing charged, the upload is kept.
-            return 402, error_body("no_free_tasks", budget="free"), {}
-        elif lab is not None:
-            if lab["balance"] < credits_due:
-                return 402, error_body("insufficient_credits", budget=budget), {}
-            lab["balance"] -= credits_due
-            charged = {"source": "lab", "lab_id": lab["id"], "credits": credits_due}
-        else:
-            if fake.personal_credits < credits_due:
-                return 402, error_body("insufficient_credits", budget=budget), {}
-            fake.personal_credits -= credits_due
-            charged = {"source": "personal", "lab_id": None, "credits": credits_due}
+        # The AI task, then its radiomic features, each paid by a free task while one
+        # is left (radiomics.charge). When either cannot be paid nothing is queued or
+        # charged and the upload is kept.
+        before = fake.free_tasks_left, fake.personal_credits, lab["balance"] if lab else None
+        charged = fake._charge(credits_due, budget, lab)
+        asked = data.get("radiomics") if fake.radiomics is not None else None
+        features = fake._charge(RADIOMICS_CREDITS, budget, lab) if charged and asked else None
+        if charged is None or (asked and features is None):
+            fake.free_tasks_left, fake.personal_credits = before[:2]
+            if lab is not None:
+                lab["balance"] = before[2]
+            return 402, error_body("no_free_tasks" if budget == "free" else "insufficient_credits",
+                                   budget=budget), {}
+        if features is not None:
+            charged = {**charged, "credits": round(charged["credits"] + features["credits"], 2),
+                       "radiomics": features}
         if data.get("upload_id"):
             fake.uploads[data["upload_id"]]["state"] = "consumed"
             name = label.replace(" ", "_") + ".nii.gz" if label else (
@@ -1144,6 +1312,9 @@ class _Handler(BaseHTTPRequestHandler):
                                    source="api", budget=budget, charged=charged,
                                    upload=data.get("upload_id"), body=data,
                                    output_kind=OUTPUT_KINDS.get(extension, "file"), parts=parts)
+        if features is not None:
+            record["radiomics"] = fake.features(asked, *fake.radiomics_script,
+                                                credits=features["credits"], charged=features)
         fake.tasks[task_id] = record
         fake.order.append(task_id)
         fake.idempotency[key] = task_id
