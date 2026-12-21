@@ -61,6 +61,11 @@ def budget_values() -> List[str]:
     return [budget.PERSONAL, "lab:<id>", budget.FREE, budget.ASK]
 
 
+def radiomics_sets() -> List[str]:
+    from nalvera import client
+    return list(client.RADIOMICS_SETS)
+
+
 def calls() -> Dict[str, Callable]:
     """The public functions an example may call, by the name it is called by."""
     import nalvera
@@ -71,6 +76,7 @@ def calls() -> Dict[str, Callable]:
         "save_anonymized": Client.save_anonymized,
         "Client": Client.__init__, "run": Client.run, "estimate_run": Client.estimate_run,
         "run_in_background": Client.run, "generate": Client.generate, "wait": Client.wait,
+        "compute_radiomics": Client.compute_radiomics,
         "download": Client.download, "tasks": Client.tasks, "task": Client.task,
         "cancel": Client.cancel, "me": Client.me, "models": Client.models,
         "estimate": Client.estimate, "prepare": anonymize.prepare,
@@ -377,9 +383,11 @@ def _check_options(setting: _Setting, comment: Comment, param: inspect.Parameter
     elif setting.name == "limit" and number_range(options) != tuple(
             float(n) for n in fake_server.TASK_LIST_LIMIT):
         problems.append(f"limit range is not {fake_server.TASK_LIST_LIMIT}")
-    elif setting.name == "part" and not all(re.fullmatch(r"(image|mask)\d*", p)
+    elif setting.name == "part" and not all(re.fullmatch(r"(image|mask)\d*|radiomics(-json)?", p)
                                             for p in quoted(options)):
-        problems.append("parts are image, mask, image2, mask2, ...")
+        problems.append("parts are image, mask, image2, mask2, ..., radiomics, radiomics-json")
+    elif setting.name == "radiomics" and sorted(quoted(options)) != sorted(radiomics_sets()):
+        problems.append(f"radiomics options {quoted(options)} are not {radiomics_sets()}")
     elif "bool" in str(param.annotation) and "True" in options:
         if sorted(w for w in words(options) if w in ("True", "False")) != ["False", "True"]:
             problems.append("a yes/no option is True | False")
@@ -643,7 +651,8 @@ MEANING = {
     "yes": "asks, or stops, for a budget choice or a DICOM folder with several scans",
     "force": "returns the earlier task of a scan already queued, running or done with the same "
              "model and task (generate: of the same label, model, task and settings)",
-    "params": "no settings", "timeout": "no limit", "poll_seconds": "the key's min_poll_seconds",
+    "params": "no settings", "radiomics": "no radiomic features",
+    "timeout": "no limit", "poll_seconds": "the key's min_poll_seconds",
     "part": "every file of the result (several: one .zip)",
     "overwrite": "a result saved before is returned, not fetched again; a new file gets a "
                  "number", "state": "all tasks", "tasks": "every task waiting or running "
@@ -665,7 +674,9 @@ def options_text(name: str) -> str:
         "state": " \\| ".join(f"`{v}`" for v in fake_server.TASK_LIST_STATES),
         "limit": "{} to {}".format(*fake_server.TASK_LIST_LIMIT),
         "label": f"1 to {label_max} letters, digits, spaces, dots, dashes, underscores",
-        "part": "the task's `parts`: `image`, `mask`, `image2`, ...",
+        "part": "the task's `parts`: `image`, `mask`, `image2`, ...; `radiomics` (CSV) or "
+                "`radiomics-json` for its radiomic features",
+        "radiomics": " \\| ".join(f"`{v}`" for v in radiomics_sets()),
         "task": "the tasks `nalvera.models()` lists", "model": "`nalvera.models()`",
         "max_credits": "a number of credits, 0 or more",
         "base_url": "an `https://` address (`http://` only for localhost)",
@@ -813,11 +824,12 @@ TABLE_RX = re.compile(r"^\[//\]: # \(generated: (?P<name>[\w-]+)\)\n\n(?P<body>.
 #: status; ``platform_status_problems`` finds each pair in the sources.
 PLATFORM_STATUS = {
     "invalid_request": 400, "https_required": 400, "key_in_url": 400,
+    "radiomics_invalid": 400,
     "invalid_credentials": 401, "key_expired": 401, "key_revoked": 401,
     "insufficient_credits": 402, "no_free_tasks": 402,
     "api_disabled": 403, "api_blocked": 403, "email_unverified": 403,
     "terms_reaccept_required": 403, "scope_missing": 403, "ip_not_allowed": 403,
-    "lab_not_allowed": 403,
+    "lab_not_allowed": 403, "radiomics_unavailable": 403,
     "not_found": 404,
     "not_ready": 409, "not_cancellable": 409, "offset_mismatch": 409,
     "too_large": 413,
@@ -831,13 +843,13 @@ PLATFORM_STATUS = {
 }
 #: ``error.*`` keys that are no error code of their own.
 NOT_CODES = {"try_again_in", "too_large_no_limit", "upload_gave_up", "mcp_sdk", "scan_named",
-             "folder_too_large"}
+             "folder_too_large", "no_free_tasks_radiomics", "max_credits_radiomics"}
 #: The functions table: (name shown, where its signature comes from).
 README_FUNCTIONS = ("login", "logout", "scans", "save_anonymized", "Client", "run",
-                    "estimate_run", "run_in_background", "generate", "wait", "download", "me",
-                    "limits", "models", "budgets", "estimate", "tasks", "task", "cancel",
-                    "key_expiry", "encryption", "anonymize.prepare", "anonymize.inspect",
-                    "anonymize.Mapping")
+                    "estimate_run", "run_in_background", "generate", "compute_radiomics", "wait",
+                    "download", "me", "limits", "models", "budgets", "estimate", "tasks", "task",
+                    "cancel", "key_expiry", "encryption", "anonymize.prepare",
+                    "anonymize.inspect", "anonymize.Mapping")
 
 
 def platform_dir() -> Optional[Path]:

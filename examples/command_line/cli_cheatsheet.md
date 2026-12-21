@@ -43,6 +43,7 @@ Show what a run would cost, per scan and in total, with free tasks and budgets. 
 - `PATH`: NIfTI file (.nii or .nii.gz), folder of NIfTI files, or folder of DICOM files. Several paths may be given. Required.
 - `--model M`: Model to price, for example totalsegmentator_ct. See nalvera models. Required.
 - `--task T`: Task of the model. Without it the model's default task is priced. Default: none.
+- `--radiomics RADIOMICS`: Price the radiomic features of every structure too: basic or full. Default: none.
 - `--force`: Price scans that are already queued, running or done with this model and task too. Default: off.
 
 ## `nalvera run PATH... --model M`
@@ -54,6 +55,7 @@ Anonymize scans on this computer, upload them, queue one task for each, wait and
 - `--task T`: Task of the model. Without it the model's default task runs. Default: none.
 - `--label L`: Label that Nalvera.AI shows for the scans in place of the scan code. 1 to 60 letters, digits, spaces, dots, dashes or underscores. Default: none.
 - `--text TEXT`: Free-text query for tasks that need one. Default: none.
+- `--radiomics RADIOMICS`: Also compute the radiomic features of every structure of a CT or MRI segmentation task, and save their table beside the result: basic (first-order, shape and texture) or full (these also on filtered images). They add to the cost and take one more free task. Default: none.
 - `--budget BUDGET`: Budget that pays beyond the free tasks: personal, lab:ID, free (free tasks only, nothing charged) or ask. Default: NALVERA_BUDGET, else free tasks first, then personal without a lab, or a question with a lab.
 - `--max-credits N`: Spending cap in credits: a run that would cost more does not start, and queueing stops before a task passes it. Default: NALVERA_MAX_CREDITS, else no cap.
 - `--yes`: Use the suggested budget without asking, and go ahead when a DICOM folder holds several scans. Default: off.
@@ -81,6 +83,18 @@ Create a synthetic scan with a generative model, wait and save the result. No in
 - `--ids`: Write only the queued task id to standard output, for a script; every other line goes to standard error. Default: off.
 - `--out DIR`: Folder for the result files. Default: results.
 
+## `nalvera radiomics TASK_ID...`
+
+Compute the radiomic features of completed CT or MRI segmentation tasks, wait and save their tables.
+
+- `TASK_ID`: Task IDs of completed tasks. nalvera status --all lists them. Required.
+- `--set SET`: Features to compute: basic (first-order, shape and texture features of every structure) or full (these also on filtered images). Default: basic.
+- `--budget BUDGET`: Budget that pays beyond the free tasks: personal, lab:ID, free (free tasks only, nothing charged) or ask. Default: NALVERA_BUDGET, else a free task first, then personal without a lab, or a question with a lab.
+- `--max-credits N`: Spending cap in credits: features that would cost more are not asked for. Default: NALVERA_MAX_CREDITS, else no cap.
+- `--yes`: Use the suggested budget without asking. Default: off.
+- `--no-wait`: Ask for the features and return at once. Save them later with nalvera download ID --part radiomics. Default: off.
+- `--out DIR`: Folder for the tables. Default: results.
+
 ## `nalvera status TASK_ID...`
 
 Show the state of tasks: queue position, time waited and time running.
@@ -102,7 +116,7 @@ Download the results of finished tasks.
 
 - `TASK_ID`: Task IDs to download. Without IDs, each completed task in this computer's record (nalvera scans) whose result is not saved yet.
 - `--out DIR`: Folder for the result files. Default: results.
-- `--part PART`: One file of a result that has several files, such as image or mask. Default: none.
+- `--part PART`: One file of a result that has several files, such as image or mask; radiomics for the table of radiomic features (CSV), or radiomics-json for these with their settings. Default: none.
 
 ## `nalvera cancel TASK_ID...`
 
@@ -121,7 +135,7 @@ Run the MCP server for an AI assistant on this computer. The assistant's app sta
 ## Exit statuses
 
 - `0`: all done
-- `1`: some scans failed or were rejected, or a task did not complete
+- `1`: some scans failed or were rejected, or a task or its radiomic features did not complete
 - `2`: wrong usage: an option, a path or a setting is not valid
 - `3`: sign-in or permission: no key, a key refused, expired or revoked, a permission the key lacks, API access off, an upload that cannot be encrypted as required, or a package too old
 - `4`: credits or budget: too few credits, no free task left, a budget choice or a confirmation needed, or the spending cap reached

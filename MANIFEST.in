@@ -53,10 +53,12 @@ include examples/mcp/vscode_mcp.json
 include examples/notebooks/generate_synthetic_ct.ipynb
 include examples/notebooks/many_scans_and_budgets.ipynb
 include examples/notebooks/quickstart.ipynb
+include examples/notebooks/radiomic_features.ipynb
 include examples/organ_volumes_from_result.py
 include examples/pay_from_lab_budget.py
 include examples/pay_from_personal_budget.py
 include examples/queue_now_collect_later.py
+include examples/radiomic_features.py
 include examples/resume_an_interrupted_run.py
 include examples/run_cohort_with_summary_csv.py
 include examples/run_dicom_folder.py

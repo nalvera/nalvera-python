@@ -1,6 +1,6 @@
 # nalvera
 
-Run CT segmentation, MRI segmentation, research reports and synthetic CT or MRI generation on [Nalvera.AI](https://nalvera.ai) from a Jupyter notebook or a script. For research use only.
+Run CT segmentation, MRI segmentation, radiomics, research reports and synthetic CT or MRI generation on [Nalvera.AI](https://nalvera.ai) from a Jupyter notebook or a script. For research use only.
 
 - **Install**: `pip install nalvera`, for Python 3.10 or later
 - **Sign in**: `nalvera.login("you@university.org", "nvk_...")`, with an API key from Settings → API
@@ -74,7 +74,7 @@ paths = nalvera.download(finished, out="results")  # default: "results"
 paths
 ```
 
-`quickstart.ipynb` runs one scan from sign-in to opening the result. The three notebooks are shown on https://nalvera.ai/python-api-examples.
+`quickstart.ipynb` runs one scan from sign-in to opening the result. The four notebooks are shown on https://nalvera.ai/python-api-examples.
 
 ## Which medical image segmentation models can I run from Python?
 
@@ -156,6 +156,46 @@ for task in tasks:
     print(task.original_name, "is", task.code, "on the platform")
 nalvera.download(nalvera.wait(tasks), out="results")  # default: "results"
 # Saved as results/dicom_folder_<series>__totalsegmentator_ct__total.nii.gz
+```
+
+## How do I compute radiomic features from a segmentation in Python?
+
+Pass `radiomics="basic"` to `nalvera.run`. Once the scan is segmented, Nalvera.AI computes 107 first-order, shape and texture features for every structure. `"full"` computes them on filtered images too: 1,316 features on CT, 1,223 on MRI.
+
+`nalvera.wait` follows the segmentation and its features, and `part="radiomics"` in `nalvera.download` saves the features as a table (CSV): one row per structure, one column per feature, named as in PyRadiomics. `part="radiomics-json"` saves them with the settings used.
+
+For AI tasks that have finished, `nalvera.compute_radiomics(tasks)` computes the features without a new segmentation; call it again after a mask was edited. `Task.radiomics` holds their state.
+
+[//]: # (quote: examples/radiomic_features.py lines 6-32)
+
+```python
+import csv
+
+import nalvera
+
+SCAN = "ct_scan.nii.gz"
+
+tasks = nalvera.run(
+    SCAN,
+    model="totalsegmentator_ct",   # required. See: nalvera.models()
+    budget="personal",             # default: None (free tasks first, then personal, or asks).
+                                   # Options: "personal" | "lab:<id>" | "free" | "ask"
+    radiomics="basic",             # default: None (no radiomic features).
+                                   # Options: "basic" | "full"
+)
+finished = nalvera.wait(tasks)     # until the segmentation and its features are ready
+nalvera.download(finished, out="results")    # default: "results"
+tables = nalvera.download(
+    finished,
+    part="radiomics",              # default: None (the label map). Options: "radiomics" (CSV) |
+                                   # "radiomics-json" (with the settings used)
+)
+for table in tables:               # with pandas: pandas.read_csv(table)
+    with open(table, newline="", encoding="utf-8") as fh:
+        for row in csv.DictReader(fh):       # one row per structure, one column per feature
+            if row["status"] == "ok":        # an empty or too small structure has no values
+                print(row["structure"], "sphericity", row["original_shape_Sphericity"],
+                      "entropy", row["original_glcm_JointEntropy"])
 ```
 
 ## How do I generate synthetic CT or MRI?
@@ -271,7 +311,7 @@ nalvera.download(nalvera.wait(tasks), out="results")  # default: "results"
 
 ## How are free AI tasks and budgets used?
 
-Free AI tasks are used first, with no question. A budget pays for the rest: `personal` is your own credits (plan credits first, then top-up credits, which never expire), `lab:<id>` is a lab's budget, and `free` uses free AI tasks only and charges nothing when none is left.
+Free AI tasks are used first, with no question; the radiomic features of an AI task take one of their own. A budget pays for the rest: `personal` is your own credits (plan credits first, then top-up credits, which never expire), `lab:<id>` is a lab's budget, and `free` uses free AI tasks only and charges nothing when none is left.
 
 With no budget named and no lab, personal credits pay. With a lab, the package asks once when the notebook or terminal can ask, and says which argument skips the question next time. When nobody can answer (a script, a notebook run by a scheduler), `BudgetChoiceRequired` stops the run before anything is uploaded, so name the budget with `budget=` or `NALVERA_BUDGET`.
 
@@ -296,7 +336,7 @@ nalvera.download(nalvera.wait(result), out="results")  # default: "results"
 
 ## What does a run cost before I start it?
 
-`nalvera.estimate_run` anonymizes the scans in a temporary folder, prices each one by its size and uploads nothing. It shows the cost per scan and in total, how many AI tasks your free tasks pay for, and what each budget would cover. `nalvera.estimate(model, task, params=...)` prices a generation.
+`nalvera.estimate_run` anonymizes the scans in a temporary folder, prices each one by its size and uploads nothing. It shows the cost per scan and in total, how many AI tasks your free tasks pay for, and what each budget would cover. With `radiomics=` it includes the features. `nalvera.estimate(model, task, params=...)` prices a generation.
 
 A spending cap stops a run that would cost more: `max_credits=` (setting `NALVERA_MAX_CREDITS`). The run does not start, and queueing stops before an AI task would pass the cap.
 
@@ -456,6 +496,7 @@ nalvera.download(nalvera.wait(tasks), out="results")  # default: "results"
 | `https_required` | 400 | The platform accepts HTTPS only. Check NALVERA_BASE_URL. |
 | `invalid_request` | 400 | The platform did not accept the request. {detail} |
 | `key_in_url` | 400 | A key appeared in a web address. The platform revokes a real key at once, so create a new key under Settings → API at https://nalvera.ai, then sign in with it: nalvera.login("you@university.org", "nvk_...") |
+| `radiomics_invalid` | 400 | Radiomic features are computed for CT and MRI segmentation tasks, as basic or full. |
 | `invalid_credentials` | 401 | The email or the API key is not valid. Check both, then sign in again: nalvera.login("you@university.org", "nvk_..."). A new key is created under Settings → API at https://nalvera.ai. |
 | `key_expired` | 401 | This key has passed its end date. Create a new key under Settings → API at https://nalvera.ai, then sign in with it: nalvera.login("you@university.org", "nvk_...") |
 | `key_revoked` | 401 | This key was revoked. Create a new key under Settings → API at https://nalvera.ai, then sign in with it: nalvera.login("you@university.org", "nvk_...") |
@@ -466,6 +507,7 @@ nalvera.download(nalvera.wait(tasks), out="results")  # default: "results"
 | `email_unverified` | 403 | Verify your email address at https://nalvera.ai before using the API. |
 | `ip_not_allowed` | 403 | This key is not allowed from this IP address. Create a key that allows it under Settings → API at https://nalvera.ai, then sign in with it: nalvera.login("you@university.org", "nvk_...") |
 | `lab_not_allowed` | 403 | You cannot use this lab's budget. Ask a lab manager, or choose another budget with budget=. |
+| `radiomics_unavailable` | 403 | Radiomic features are not available for this account. |
 | `scope_missing` | 403 | This key may not do that. It needs the permission {required_scope}. Create a key with it under Settings → API at https://nalvera.ai, then sign in with it: nalvera.login("you@university.org", "nvk_...") |
 | `terms_reaccept_required` | 403 | Sign in at https://nalvera.ai and accept the current Terms and Privacy Policy, then try again. |
 | `not_found` | 404 | Nothing was found for that ID. nalvera.tasks() lists your tasks. |
@@ -589,17 +631,18 @@ Every message goes to one reporter: `Client(reporter=nalvera.ListReporter())` ke
 | `nalvera.scans()` | The record on this computer, as a list of dicts. |
 | `nalvera.save_anonymized(paths, out)` | The anonymized copies written into `out`; sends nothing. |
 | `nalvera.Client(email=None, api_key=None, base_url=None, mapping=None, *, budget=None, config_dir=None, output=None, quiet=False, input=None, interactive=None, reporter=None, encrypt=None, max_credits=None, allowed_folders=None, clock=None, sleep=None)` | A signed-in connection. Every argument is optional; the settings table lists each default and its options. |
-| `nalvera.run(paths, model, task=None, *, budget=None, label=None, text=None, yes=False, encrypt=None, max_credits=None, force=False)` | A `RunResult`: the queued tasks as a list of `Task`, with `failed`, `skipped`, `not_queued` and `charged_credits`. It anonymizes, prices, uploads and queues; it does not wait. |
-| `nalvera.estimate_run(paths, model, task=None, *, force=False)` | A `RunEstimate`: the cost per scan, in total and per budget. Uploads nothing. |
+| `nalvera.run(paths, model, task=None, *, budget=None, label=None, text=None, radiomics=None, yes=False, encrypt=None, max_credits=None, force=False)` | A `RunResult`: the queued tasks as a list of `Task`, with `failed`, `skipped`, `not_queued` and `charged_credits`. It anonymizes, prices, uploads and queues; it does not wait. |
+| `nalvera.estimate_run(paths, model, task=None, *, radiomics=None, force=False)` | A `RunEstimate`: the cost per scan, in total and per budget. Uploads nothing. |
 | `nalvera.run_in_background(paths, model, task=None, **options)` | A `BackgroundRun` with `done()`, `result()` and `cancel()`. It takes the options of `run` and asks nothing. |
 | `nalvera.generate(model, task, params=None, *, budget=None, label=None, yes=False, max_credits=None, force=False)` | The queued `Task`. No input scan is needed. |
+| `nalvera.compute_radiomics(tasks, radiomics='basic', *, budget=None, yes=False, max_credits=None)` | The `Task` (or a list) with its `radiomics`. It prices the features of finished tasks and asks for them; it does not wait. |
 | `nalvera.wait(tasks=None, *, timeout=None, poll_seconds=None)` | The finished tasks, updated, as a list of `Task`. It reports queue position, time waited and time running. |
 | `nalvera.download(tasks=None, out='results', *, part=None, overwrite=False)` | A `Downloads` list of the saved paths; its `skipped` lists the tasks that had no result. |
 | `nalvera.me(refresh=False)` | A dict: the account, the key, its limits and the encryption the platform offers. |
 | `nalvera.limits()` | A dict: the limits of the key. |
 | `nalvera.models(refresh=False)` | A list of dicts: the models and tasks you may run, with prices and, for a generation task, its settings. |
 | `nalvera.budgets()` | A dict: free tasks left, personal credits, each lab's balance and the suggested budget. |
-| `nalvera.estimate(model, task=None, *, upload_id=None, params=None, shape=None)` | A dict: the credits for one task, whether a free task pays for it, and what each budget covers. |
+| `nalvera.estimate(model, task=None, *, upload_id=None, params=None, shape=None, radiomics=None)` | A dict: the credits for one task, whether a free task pays for it, and what each budget covers. |
 | `nalvera.tasks(state='all', limit=50, offset=0, name=None)` | A list of `Task`, newest first, from scripts and the website alike. |
 | `nalvera.task(task_id)` | One `Task`. |
 | `nalvera.cancel(tasks)` | The `Task` (or a list), cancelled or cancelling. |
@@ -623,7 +666,7 @@ Every message goes to one reporter: `Client(reporter=nalvera.ListReporter())` ke
 | `api_key` (`login`, `Client`) | `NALVERA_API_KEY` | `None`: NALVERA_API_KEY, else the keychain or the file a login with remember=True wrote |  |
 | `avoid` (`prepare`) |  | `None`: no code is avoided | scan codes, such as those the record holds |
 | `base_url` (`Client`) | `NALVERA_BASE_URL` | `None`: NALVERA_BASE_URL, else https://nalvera.ai | an `https://` address (`http://` only for localhost) |
-| `budget` (`Client`, `run`, `generate`, `run_in_background`) | `NALVERA_BUDGET` | `None`: NALVERA_BUDGET; without one, free tasks first, then personal; with a lab a question when the notebook or terminal can ask, else BudgetChoiceRequired before any upload | `personal` \| `lab:<id>` \| `free` \| `ask` |
+| `budget` (`Client`, `run`, `generate`, `compute_radiomics`, `run_in_background`) | `NALVERA_BUDGET` | `None`: NALVERA_BUDGET; without one, free tasks first, then personal; with a lab a question when the notebook or terminal can ask, else BudgetChoiceRequired before any upload | `personal` \| `lab:<id>` \| `free` \| `ask` |
 | `check` (`prepare`) |  | `None`: every file is read | a function of a file's real path that raises to refuse it |
 | `clock` (`Client`) |  | `None`: time.monotonic (for tests) |  |
 | `code` (`find`) |  | `None`: any code | a scan code such as `scan-7F3K2Q9A` |
@@ -639,7 +682,7 @@ Every message goes to one reporter: `Client(reporter=nalvera.ListReporter())` ke
 | `limit` (`tasks`) |  | `50` | 1 to 100 |
 | `mapping` (`Client`) | `NALVERA_MAPPING` | `None`: NALVERA_MAPPING, else one file per account in the configuration folder |  |
 | `max_bytes` (`prepare`) |  | `None`: no size limit |  |
-| `max_credits` (`Client`, `run`, `generate`, `run_in_background`) | `NALVERA_MAX_CREDITS` | `None`: NALVERA_MAX_CREDITS, else no cap | a number of credits, 0 or more |
+| `max_credits` (`Client`, `run`, `generate`, `compute_radiomics`, `run_in_background`) | `NALVERA_MAX_CREDITS` | `None`: NALVERA_MAX_CREDITS, else no cap | a number of credits, 0 or more |
 | `model` (`run`, `estimate_run`, `run_in_background`, `generate`, `estimate`) |  | required | `nalvera.models()` |
 | `name` (`tasks`) |  | `None`: any name |  |
 | `offset` (`tasks`) |  | `0` |  |
@@ -648,11 +691,12 @@ Every message goes to one reporter: `Client(reporter=nalvera.ListReporter())` ke
 | `output` (`Client`) |  | `None`: sys.stdout |  |
 | `overwrite` (`download`) |  | `False`: a result saved before is returned, not fetched again; a new file gets a number |  |
 | `params` (`generate`, `estimate`) |  | `None`: no settings | the generation settings below |
-| `part` (`download`) |  | `None`: every file of the result (several: one .zip) | the task's `parts`: `image`, `mask`, `image2`, ... |
+| `part` (`download`) |  | `None`: every file of the result (several: one .zip) | the task's `parts`: `image`, `mask`, `image2`, ...; `radiomics` (CSV) or `radiomics-json` for its radiomic features |
 | `path` (`prepare`, `inspect`, `Mapping`) |  | required | prepare, inspect: a scan file or folder; Mapping: the CSV file |
 | `paths` (`save_anonymized`, `run`, `estimate_run`, `run_in_background`) |  | required | `.nii`/`.nii.gz` files, folders of them, DICOM folders |
 | `poll_seconds` (`wait`) |  | `None`: the key's min_poll_seconds |  |
 | `quiet` (`Client`) |  | `False`: messages go to the reporter |  |
+| `radiomics` (`run`, `estimate_run`, `compute_radiomics`, `estimate`, `run_in_background`) |  | `None` (run, estimate_run, estimate, run_in_background): no radiomic features; `'basic'` (compute_radiomics) | `basic` \| `full` |
 | `refresh` (`me`, `models`) |  | `False`: the answer read earlier |  |
 | `remember` (`login`) |  | `False`: nothing is stored |  |
 | `reporter` (`Client`) |  | `None`: a NotebookReporter in a notebook, else a StreamReporter (prints); a NullReporter with quiet=True |  |
@@ -661,12 +705,12 @@ Every message goes to one reporter: `Client(reporter=nalvera.ListReporter())` ke
 | `state` (`tasks`) |  | `'all'`: all tasks | `active` \| `finished` \| `all` |
 | `task` (`run`, `estimate_run`, `run_in_background`, `generate`, `estimate`) |  | `None` (run, estimate_run, run_in_background, estimate): the model's default task; required (generate) | the tasks `nalvera.models()` lists |
 | `task_id` (`task`, `find`) |  | required (task); `None` (find): any task | a Task or its id |
-| `tasks` (`wait`, `download`, `cancel`) |  | `None` (wait, download): every task waiting or running (wait), every result of the record not saved yet (download); required (cancel) | Task objects or task ids |
+| `tasks` (`wait`, `compute_radiomics`, `download`, `cancel`) |  | `None` (wait, download): every task waiting or running (wait), every result of the record not saved yet (download); required (compute_radiomics, cancel) | Task objects or task ids |
 | `text` (`run`, `run_in_background`) |  | `None`: no text; required by a task with needs_text |  |
 | `timeout` (`wait`) |  | `None`: no limit |  |
 | `upload_id` (`estimate`) |  | `None` |  |
 | `workdir` (`prepare`, `inspect`) |  | required (prepare); `None` (inspect): the system's temporary folder | a private folder (created with mode 0700) |
-| `yes` (`run`, `generate`, `run_in_background`) |  | `False`: asks, or stops, for a budget choice or a DICOM folder with several scans |  |
+| `yes` (`run`, `generate`, `compute_radiomics`, `run_in_background`) |  | `False`: asks, or stops, for a budget choice or a DICOM folder with several scans |  |
 | Path of the dcm2niix program that converts DICOM. | `NALVERA_DCM2NIIX` | the one installed with the package, else PATH |  |
 | Folders the MCP server may read scans from and save results in, separated by : (; on Windows). | `NALVERA_MCP_ALLOWED_DIRS` | the folder the server starts in, unless that is the root or the home folder |  |
 | 1 lets the MCP server tell the assistant the scans' original names and the saved results' paths; the assistant's provider then sees them. | `NALVERA_MCP_SHOW_NAMES` | off: scan codes, positions and folders only |  |
@@ -760,7 +804,7 @@ The same instructions as a skill file, for assistants that load skills: https://
 
 ### Connect an assistant that runs on your computer
 
-`python -m nalvera.mcp` starts an MCP server that an assistant's app runs on your computer. Through it the assistant lists models and budgets, estimates costs, runs scans, generates synthetic scans, follows AI tasks and saves results. Scans are anonymized on your computer first. Spending needs a budget and a `max_credits` cap, and the server reads and writes only the folders in `NALVERA_MCP_ALLOWED_DIRS`.
+`python -m nalvera.mcp` starts an MCP server that an assistant's app runs on your computer. Through it the assistant lists models and budgets, estimates costs, runs scans (with their radiomic features when asked), generates synthetic scans, follows AI tasks and saves results. Scans are anonymized on your computer first. Spending needs a budget and a `max_credits` cap, and the server reads and writes only the folders in `NALVERA_MCP_ALLOWED_DIRS`.
 
 By default the server tells the assistant scan codes, positions and folders only. `NALVERA_MCP_SHOW_NAMES=1` also tells it the original file names and the paths of saved results, and the assistant's provider then sees them.
 
@@ -791,6 +835,7 @@ The `examples/` folder of the source distribution holds each one.
 |---|---|---|
 | Notebooks | Make your first run: sign in, see the models, run one scan, wait, save and open the result | `notebooks/quickstart.ipynb` |
 | Notebooks | Run a folder of scans with a cost estimate, a budget and a spending cap | `notebooks/many_scans_and_budgets.ipynb` |
+| Notebooks | Compute the radiomic features of a segmentation and open the table | `notebooks/radiomic_features.ipynb` |
 | Notebooks | Generate a synthetic CT and open it | `notebooks/generate_synthetic_ct.ipynb` |
 | Sign in | Sign in with the email and the key, have the key asked for, store it, or read it from the environment | `set_api_key.py` |
 | Start | Check the sign-in: account, plan, key permissions, end date | `sign_in_and_check_account.py` |
@@ -818,6 +863,7 @@ The `examples/` folder of the source distribution holds each one.
 | Each model | Segment MRI with MRSegmentator (anatomy, body composition) | `segment_mr_mrsegmentator.py` |
 | Each model | Ask Merlin about a CT: findings as text, a text query | `ct_findings_and_text_query_merlin.py` |
 | Each model | Get a structured CT report from NV-Reason-CT and read it | `ct_report_nv_reason.py` |
+| Radiomic features | Segment a scan, compute the radiomic features of every structure and read the table | `radiomic_features.py` |
 | Generation | Generate a synthetic CT | `generate_ct.py` |
 | Generation | Generate a CT with its anatomy label map | `generate_ct_with_mask.py` |
 | Generation | Generate a synthetic brain MRI | `generate_mr.py` |

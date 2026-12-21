@@ -44,16 +44,16 @@ NALVERA_MCP_SHOW_NAMES  default: unset (scan codes, positions and folders only)
 |---|---|---|
 | `list_models` | Models and tasks you may run, with prices and generation settings | free |
 | `get_budgets` | Free tasks left, personal credits, each lab's balance | free |
-| `estimate_cost` | What a task costs: for a scan file or folder, a voxel grid, or generation settings | free |
+| `estimate_cost` | What a task costs, with or without radiomic features: for a scan file or folder, a voxel grid, or generation settings | free |
 | `generate` | Queues a synthetic CT or brain MRI volume (MAISI-v2) | spends credits |
 | `list_tasks` | Your tasks, newest first, with queue position and times | free |
 | `get_task` | One task's state, queue position, times and error | free |
 | `wait_for_task` | Waits up to 25 seconds for a task to change | free |
 | `cancel_task` | Cancels a waiting or running task | refunds follow the website's rules |
 | `get_text_result` | The text of a report task, up to 64 KB, marked as AI model output | free |
-| `run_scan` | Anonymizes scans here, uploads them and queues a task per scan, in the background | spends credits |
+| `run_scan` | Anonymizes scans here, uploads them and queues a task per scan, with radiomic features when asked, in the background | spends credits |
 | `get_run` | Progress of a `run_scan`: per scan, percent uploaded, task id, reason, credits | free |
-| `download_result` | Saves a result in an allowed folder; never replaces a file | free |
+| `download_result` | Saves a result, or its radiomic features, in an allowed folder; never replaces a file | free |
 
 ## Spending
 

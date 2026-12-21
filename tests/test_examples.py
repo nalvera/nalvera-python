@@ -26,7 +26,7 @@ from typing import Any, Dict, List
 import pytest
 
 import examples_helpers as helpers
-from fake_server import DEFAULT_SCRIPT, error_body
+from fake_server import DEFAULT_SCRIPT, RADIOMICS_CREDITS, error_body
 
 EXAMPLES = helpers.EXAMPLES
 SRC = helpers.ROOT / "src"
@@ -428,6 +428,21 @@ def test_nv_reason_reports_are_text(ex):
     assert [t["task"] for t in ex.api_tasks()] == ["chest_report", "abdomen_report"]
     assert ex.files("results") == ["ct_scan__nv_reason_ct__abdomen_report.txt",
                                    "ct_scan__nv_reason_ct__chest_report.txt"]
+
+
+# ── Radiomic features ─────────────────────────────────────────────────────────
+@covers("radiomic_features.py")
+def test_radiomic_features_with_a_segmentation(ex):
+    ex.nifti("ct_scan.nii.gz")
+    done = ex.run("radiomic_features.py")
+    [task] = ex.api_tasks()
+    assert task["body"]["radiomics"] == "basic" and task["budget"] == "personal"
+    assert ex.server.personal_credits == 100.0 - ex.server.credits_per_task - RADIOMICS_CREDITS
+    assert ex.files("results") == ["ct_scan__totalsegmentator_ct__total.nii.gz",
+                                   "ct_scan__totalsegmentator_ct__total__radiomics.csv"]
+    # A structure without values is in the table and not in what the script prints.
+    shown = [line.split()[0] for line in done.stdout.splitlines() if " sphericity " in line]
+    assert shown == ["liver", "spleen"]
 
 
 # ── Generation ────────────────────────────────────────────────────────────────
@@ -863,13 +878,17 @@ def test_the_walkthrough_runs_end_to_end(ex):
     assert ex.server.tasks[tasks[-1]["id"]]["cancel_requested"]      # its id, kept by --ids
     assert ex.server.calls("GET", f"/api/v1/tasks/{tasks[1]['id']}")  # waited for by its id
     assert set(ex.files("results")) == {"ct_scan__totalsegmentator_ct__total.nii.gz",
-                                        "ct_scan_2__totalsegmentator_ct__total.nii.gz"}
-    assert len(ex.server.calls("GET", "/result")) == 2                # each result once
+                                        "ct_scan_2__totalsegmentator_ct__total.nii.gz",
+                                        "ct_scan_2__totalsegmentator_ct__total__radiomics.csv"}
+    assert len(ex.server.calls("GET", "/result")) == 3                # each file once
     assert [c for c in ex.server.calls("GET", "/api/v1/tasks") if "state=all" in c["query"]]
     assert len(ex.server.calls("POST", "/api/v1/estimate")) >= 2      # the scan, the generation
     [copy] = [n for n in ex.files("anonymized") if n.endswith(".nii.gz")]
     assert CODE_RX.fullmatch(copy)
     assert _key_gone_from(ex)                           # the last command logs out
+    # It shows every command but mcp, which serves an AI assistant (examples/mcp).
+    script = (EXAMPLES / "command_line" / "cli_walkthrough.sh").read_text(encoding="utf-8")
+    assert {c[0] for c in helpers.shell_commands(script)} >= set(helpers.subparsers()) - {"mcp"}
 
 
 @covers("command_line/http_read_only.sh")
@@ -901,14 +920,17 @@ def prepare_notebook_scene(scene: Scene, name: str) -> None:
     data = gzip.compress(buffer.getvalue())
     scene.server.results[("totalsegmentator_ct", "total")] = (data, "result.nii.gz")
     scene.server.results[("nv_generate_ctmr", "rflow-ct")] = (data, "result.nii.gz")
-    if name == "quickstart.ipynb":
+    if name in ("quickstart.ipynb", "radiomic_features.ipynb"):
         scene.nifti("ct_scan.nii.gz")
     elif name == "many_scans_and_budgets.ipynb":
         _scans(scene, 3)
 
 
-NOTEBOOK_RUNS = {"quickstart.ipynb": (1, "results"), "many_scans_and_budgets.ipynb": (3, "results"),
-                 "generate_synthetic_ct.ipynb": (1, "generated")}
+#: Of each notebook: the tasks it queues, the folder it saves in, the files it saves there.
+NOTEBOOK_RUNS = {"quickstart.ipynb": (1, "results", 1),
+                 "many_scans_and_budgets.ipynb": (3, "results", 3),
+                 "radiomic_features.ipynb": (1, "results", 2),
+                 "generate_synthetic_ct.ipynb": (1, "generated", 1)}
 
 
 @covers(*[f"notebooks/{n}" for n in NOTEBOOK_RUNS])
@@ -923,11 +945,14 @@ def test_each_notebook_runs_cell_by_cell_twice_and_stores_no_output(ex, tmp_path
     script.write_text(helpers.notebook_script(path, ex.server.email, ex.server.key),
                       encoding="utf-8")
     prepare_notebook_scene(ex, name)
-    tasks, folder = NOTEBOOK_RUNS[name]
+    tasks, folder, files = NOTEBOOK_RUNS[name]
+    spent = None
     for _ in range(2):                              # run again from the top: nothing twice
         ex.run(name, path=script)
-        assert len(ex.api_tasks()) == tasks and len(ex.files(folder)) == tasks
-    assert len(ex.server.calls("GET", "/result")) == tasks
+        assert len(ex.api_tasks()) == tasks and len(ex.files(folder)) == files
+        assert spent in (None, ex.server.personal_credits)
+        spent = ex.server.personal_credits
+    assert len(ex.server.calls("GET", "/result")) == files
 
 
 @covers("command_line/cli_cheatsheet.md")

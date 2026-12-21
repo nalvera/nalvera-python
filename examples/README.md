@@ -17,6 +17,7 @@ The table at the end lists every setting once.
 |---|---|
 | Make your first run: sign in, see the models, run one scan, wait, save and open the result | [notebooks/quickstart.ipynb](notebooks/quickstart.ipynb) |
 | Run a folder of scans with a cost estimate, a budget and a spending cap | [notebooks/many_scans_and_budgets.ipynb](notebooks/many_scans_and_budgets.ipynb) |
+| Compute the radiomic features of a segmentation and open the table | [notebooks/radiomic_features.ipynb](notebooks/radiomic_features.ipynb) |
 | Generate a synthetic CT and open it | [notebooks/generate_synthetic_ct.ipynb](notebooks/generate_synthetic_ct.ipynb) |
 
 ## Sign in
@@ -74,6 +75,12 @@ The table at the end lists every setting once.
 | Segment MRI with MRSegmentator (anatomy, body composition) | [segment_mr_mrsegmentator.py](segment_mr_mrsegmentator.py) |
 | Ask Merlin about a CT: findings as text, a text query | [ct_findings_and_text_query_merlin.py](ct_findings_and_text_query_merlin.py) |
 | Get a structured CT report from NV-Reason-CT and read it | [ct_report_nv_reason.py](ct_report_nv_reason.py) |
+
+## Radiomic features
+
+| You want to | Script |
+|---|---|
+| Segment a scan, compute the radiomic features of every structure and read the table | [radiomic_features.py](radiomic_features.py) |
 
 ## Generation
 
@@ -161,7 +168,7 @@ The table at the end lists every setting once.
 | `api_key` (`login`, `Client`) | `NALVERA_API_KEY` | `None`: NALVERA_API_KEY, else the keychain or the file a login with remember=True wrote |  |
 | `avoid` (`prepare`) |  | `None`: no code is avoided | scan codes, such as those the record holds |
 | `base_url` (`Client`) | `NALVERA_BASE_URL` | `None`: NALVERA_BASE_URL, else https://nalvera.ai | an `https://` address (`http://` only for localhost) |
-| `budget` (`Client`, `run`, `generate`, `run_in_background`) | `NALVERA_BUDGET` | `None`: NALVERA_BUDGET; without one, free tasks first, then personal; with a lab a question when the notebook or terminal can ask, else BudgetChoiceRequired before any upload | `personal` \| `lab:<id>` \| `free` \| `ask` |
+| `budget` (`Client`, `run`, `generate`, `compute_radiomics`, `run_in_background`) | `NALVERA_BUDGET` | `None`: NALVERA_BUDGET; without one, free tasks first, then personal; with a lab a question when the notebook or terminal can ask, else BudgetChoiceRequired before any upload | `personal` \| `lab:<id>` \| `free` \| `ask` |
 | `check` (`prepare`) |  | `None`: every file is read | a function of a file's real path that raises to refuse it |
 | `clock` (`Client`) |  | `None`: time.monotonic (for tests) |  |
 | `code` (`find`) |  | `None`: any code | a scan code such as `scan-7F3K2Q9A` |
@@ -177,7 +184,7 @@ The table at the end lists every setting once.
 | `limit` (`tasks`) |  | `50` | 1 to 100 |
 | `mapping` (`Client`) | `NALVERA_MAPPING` | `None`: NALVERA_MAPPING, else one file per account in the configuration folder |  |
 | `max_bytes` (`prepare`) |  | `None`: no size limit |  |
-| `max_credits` (`Client`, `run`, `generate`, `run_in_background`) | `NALVERA_MAX_CREDITS` | `None`: NALVERA_MAX_CREDITS, else no cap | a number of credits, 0 or more |
+| `max_credits` (`Client`, `run`, `generate`, `compute_radiomics`, `run_in_background`) | `NALVERA_MAX_CREDITS` | `None`: NALVERA_MAX_CREDITS, else no cap | a number of credits, 0 or more |
 | `model` (`run`, `estimate_run`, `run_in_background`, `generate`, `estimate`) |  | required | `nalvera.models()` |
 | `name` (`tasks`) |  | `None`: any name |  |
 | `offset` (`tasks`) |  | `0` |  |
@@ -186,11 +193,12 @@ The table at the end lists every setting once.
 | `output` (`Client`) |  | `None`: sys.stdout |  |
 | `overwrite` (`download`) |  | `False`: a result saved before is returned, not fetched again; a new file gets a number |  |
 | `params` (`generate`, `estimate`) |  | `None`: no settings | the generation settings below |
-| `part` (`download`) |  | `None`: every file of the result (several: one .zip) | the task's `parts`: `image`, `mask`, `image2`, ... |
+| `part` (`download`) |  | `None`: every file of the result (several: one .zip) | the task's `parts`: `image`, `mask`, `image2`, ...; `radiomics` (CSV) or `radiomics-json` for its radiomic features |
 | `path` (`prepare`, `inspect`, `Mapping`) |  | required | prepare, inspect: a scan file or folder; Mapping: the CSV file |
 | `paths` (`save_anonymized`, `run`, `estimate_run`, `run_in_background`) |  | required | `.nii`/`.nii.gz` files, folders of them, DICOM folders |
 | `poll_seconds` (`wait`) |  | `None`: the key's min_poll_seconds |  |
 | `quiet` (`Client`) |  | `False`: messages go to the reporter |  |
+| `radiomics` (`run`, `estimate_run`, `compute_radiomics`, `estimate`, `run_in_background`) |  | `None` (run, estimate_run, estimate, run_in_background): no radiomic features; `'basic'` (compute_radiomics) | `basic` \| `full` |
 | `refresh` (`me`, `models`) |  | `False`: the answer read earlier |  |
 | `remember` (`login`) |  | `False`: nothing is stored |  |
 | `reporter` (`Client`) |  | `None`: a NotebookReporter in a notebook, else a StreamReporter (prints); a NullReporter with quiet=True |  |
@@ -199,12 +207,12 @@ The table at the end lists every setting once.
 | `state` (`tasks`) |  | `'all'`: all tasks | `active` \| `finished` \| `all` |
 | `task` (`run`, `estimate_run`, `run_in_background`, `generate`, `estimate`) |  | `None` (run, estimate_run, run_in_background, estimate): the model's default task; required (generate) | the tasks `nalvera.models()` lists |
 | `task_id` (`task`, `find`) |  | required (task); `None` (find): any task | a Task or its id |
-| `tasks` (`wait`, `download`, `cancel`) |  | `None` (wait, download): every task waiting or running (wait), every result of the record not saved yet (download); required (cancel) | Task objects or task ids |
+| `tasks` (`wait`, `compute_radiomics`, `download`, `cancel`) |  | `None` (wait, download): every task waiting or running (wait), every result of the record not saved yet (download); required (compute_radiomics, cancel) | Task objects or task ids |
 | `text` (`run`, `run_in_background`) |  | `None`: no text; required by a task with needs_text |  |
 | `timeout` (`wait`) |  | `None`: no limit |  |
 | `upload_id` (`estimate`) |  | `None` |  |
 | `workdir` (`prepare`, `inspect`) |  | required (prepare); `None` (inspect): the system's temporary folder | a private folder (created with mode 0700) |
-| `yes` (`run`, `generate`, `run_in_background`) |  | `False`: asks, or stops, for a budget choice or a DICOM folder with several scans |  |
+| `yes` (`run`, `generate`, `compute_radiomics`, `run_in_background`) |  | `False`: asks, or stops, for a budget choice or a DICOM folder with several scans |  |
 | Path of the dcm2niix program that converts DICOM. | `NALVERA_DCM2NIIX` | the one installed with the package, else PATH |  |
 | Folders the MCP server may read scans from and save results in, separated by : (; on Windows). | `NALVERA_MCP_ALLOWED_DIRS` | the folder the server starts in, unless that is the root or the home folder |  |
 | 1 lets the MCP server tell the assistant the scans' original names and the saved results' paths; the assistant's provider then sees them. | `NALVERA_MCP_SHOW_NAMES` | off: scan codes, positions and folders only |  |

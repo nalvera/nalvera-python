@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Every nalvera command once, in the order a new user needs them. Spends credits: two scan
-# tasks, and one generation that is cancelled at once (budget personal). Needs ct_scan.nii.gz
-# and ct_scan_2.nii.gz here. Run: bash cli_walkthrough.sh
+# tasks, the radiomic features of one, and one generation that is cancelled at once (budget
+# personal). Needs ct_scan.nii.gz and ct_scan_2.nii.gz here. Run: bash cli_walkthrough.sh
 set -euo pipefail
 
 nalvera --version
@@ -44,6 +44,11 @@ nalvera status --all --limit 10   # finished tasks too, newest first, with their
 nalvera scans                   # this computer's record: code, original name, tasks, results
 # Without a task id: each result of this computer's record that was not saved yet.
 nalvera download --out results
+
+# The radiomic features of every structure of a finished task, saved as one table (CSV).
+# --set  default: basic
+# --out  default: results
+nalvera radiomics "$task_id" --set basic --budget personal --out results
 
 # A generation needs no scan. Every setting: nalvera models --model nv_generate_ctmr
 # What it would cost from each budget; nothing is queued.

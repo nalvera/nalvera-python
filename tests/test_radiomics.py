@@ -411,7 +411,8 @@ def test_download_saves_the_table_under_the_scans_name(client, server, scans, en
     (path,) = client.download(task, out="results", part="radiomics")
     assert path.name == f"Doe_John__{MODEL}__{TASK}__radiomics.csv"
     rows = list(csv.DictReader(path.open(encoding="utf-8")))
-    assert [r["structure"] for r in rows] == ["liver", "spleen"]
+    assert [(r["structure"], r["status"]) for r in rows] == [
+        ("liver", "ok"), ("spleen", "ok"), ("adrenal_gland_left", "too small")]
     assert set(RADIOMICS_KEYS) <= set(rows[0]) and rows[0]["set"] == "basic"
 
 

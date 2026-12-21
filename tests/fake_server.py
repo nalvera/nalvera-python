@@ -41,7 +41,8 @@ _LAB_RX = re.compile(r"lab:([1-9][0-9]{0,17})")
 RADIOMICS_CREDITS = 2.0
 RADIOMICS_SETS = ("basic", "full")
 RADIOMICS_IMAGE = "nalvera_radiomics_v1"
-RADIOMICS_KEYS = ("original_firstorder_Mean", "original_shape_MeshVolume", "original_glcm_Contrast")
+RADIOMICS_KEYS = ("original_shape_MeshVolume", "original_shape_Sphericity",
+                  "original_firstorder_Mean", "original_glcm_JointEntropy")
 
 
 def _base62(number: int, width: int) -> str:
@@ -1162,17 +1163,20 @@ class _Handler(BaseHTTPRequestHandler):
         stem = record["name"].replace(".nii.gz", "")
         head = {"task": record["id"], "set": record["radiomics"]["set"],
                 "settings_version": "ct.v1", "image": RADIOMICS_IMAGE}
-        structures = [(5, "liver", (62.4, 1504321.7, 3.2)), (1, "spleen", (48.9, 201334.5, 2.7))]
+        structures = [(5, "liver", "ok", (1504321.7, 0.49, 62.4, 8.11)),
+                      (1, "spleen", "ok", (201334.5, 0.71, 48.9, 7.42)),
+                      (9, "adrenal_gland_left", "too small", None)]
         if part == "radiomics-json":
             data = json.dumps({"format": "nalvera-radiomics/2.0", **head, "structures": [
-                {"label": label, "name": name, "status": "ok",
-                 "features": dict(zip(RADIOMICS_KEYS, values))}
-                for label, name, values in structures]}).encode()
+                {"label": label, "name": name, "status": status,
+                 "features": dict(zip(RADIOMICS_KEYS, values)) if values else None}
+                for label, name, status, values in structures]}).encode()
         else:
             rows = [["task", "label", "structure", "status", "set", "settings_version", "image",
                      *RADIOMICS_KEYS]]
-            rows += [[head["task"], label, name, "ok", head["set"], head["settings_version"],
-                      head["image"], *values] for label, name, values in structures]
+            rows += [[head["task"], label, name, status, head["set"], head["settings_version"],
+                      head["image"], *(values or [""] * len(RADIOMICS_KEYS))]
+                     for label, name, status, values in structures]
             data = "".join(",".join(str(v) for v in row) + "\n" for row in rows).encode()
         kind = "json" if part == "radiomics-json" else "csv"
         return 200, data, {

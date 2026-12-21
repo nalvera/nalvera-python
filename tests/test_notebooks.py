@@ -70,8 +70,8 @@ def test_each_notebook_runs_in_a_kernel_and_shows_tables(kernel_scene, name):
     assert "\\u001b" not in shown and "\x1b" not in shown
     assert kernel_scene.server.key not in shown and kernel_scene.server.key[12:] not in shown
     assert {e.lower() for e in EMAIL_RX.findall(shown)} <= {kernel_scene.server.email.lower()}
-    tasks, folder = NOTEBOOK_RUNS[name]
-    assert len(kernel_scene.api_tasks()) == tasks and len(kernel_scene.files(folder)) == tasks
+    tasks, folder, files = NOTEBOOK_RUNS[name]
+    assert len(kernel_scene.api_tasks()) == tasks and len(kernel_scene.files(folder)) == files
     errors = [o for cell in notebook.cells for o in cell.get("outputs", [])
               if o.get("output_type") == "error"]
     assert errors == []
@@ -156,6 +156,24 @@ def test_many_scans_show_one_display_and_one_result_per_call(kernel_scene):
     for start in ("nalvera.budgets()", "nalvera.download(", "nalvera.scans()"):
         cell = _cell(notebook, start)
         assert _kinds(cell) == ["execute_result"], start
+
+
+def test_the_radiomics_notebook_shows_the_features_and_charges_them_once(kernel_scene):
+    from fake_server import RADIOMICS_CREDITS
+    server = kernel_scene.server
+    prepare_notebook_scene(kernel_scene, "radiomic_features.ipynb")
+    notebook = execute(helpers.NOTEBOOKS / "radiomic_features.ipynb", kernel_scene)
+    for start in ("SCAN = ", "tasks = nalvera.run(", "finished = nalvera.wait("):
+        cell = _cell(notebook, start)
+        assert _kinds(cell) == ["display_data", "execute_result"], start
+        _each_idea_once(cell)
+    for start in ("nalvera.download(", "tables = nalvera.download(", "nalvera.compute_radiomics("):
+        assert _kinds(_cell(notebook, start)) == ["execute_result"], start
+    values = _text(_cell(notebook, "import csv").outputs[0])
+    assert "liver" in values and "adrenal_gland_left" not in values
+    # The last cell asks again for features that are ready.
+    assert server.personal_credits == 100.0 - server.credits_per_task - RADIOMICS_CREDITS
+    assert not [c for c in server.calls("POST") if c["path"].endswith("/radiomics")]
 
 
 def _run_cells(scene, sources, history=":memory:"):
