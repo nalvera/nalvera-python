@@ -20,9 +20,10 @@ without a label.
 
 The functions: ``login``, ``logout``, ``me``, ``limits``, ``models``,
 ``budgets``, ``encryption``, ``key_expiry``, ``estimate_run``,
-``estimate``, ``run``, ``run_in_background``, ``generate``, ``wait``,
-``download``, ``tasks``, ``task``, ``cancel``, ``scans``,
-``save_anonymized``; ``help(nalvera.run)`` describes each argument.
+``estimate``, ``run``, ``run_in_background``, ``generate``,
+``compute_radiomics``, ``wait``, ``download``, ``tasks``, ``task``,
+``cancel``, ``scans``, ``save_anonymized``; ``help(nalvera.run)``
+describes each argument.
 ``nalvera.Client`` is for a script with several accounts. Without a
 ``login``, the environment (``NALVERA_EMAIL``, ``NALVERA_API_KEY``) or a
 stored login is used; ``nalvera.SETTINGS`` lists every setting. Errors are
@@ -80,7 +81,8 @@ _LAZY = {"Client", "Task", "RunResult", "Downloads", "ScanFailure", "SkippedScan
 #: The module functions (``nalvera._session``), loaded on first use too.
 FUNCTIONS = ("login", "logout", "me", "limits", "key_expiry", "encryption", "models",
              "budgets", "estimate", "estimate_run", "run", "run_in_background", "generate",
-             "wait", "download", "tasks", "task", "cancel", "scans", "save_anonymized")
+             "compute_radiomics", "wait", "download", "tasks", "task", "cancel", "scans",
+             "save_anonymized")
 
 
 def __getattr__(name: str) -> Any:

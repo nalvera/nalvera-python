@@ -61,10 +61,12 @@ from .errors import (
     ConfirmationRequired,
     CreditCapExceeded,
     InsufficientCredits,
+    InvalidRequest,
     NalveraError,
     NetworkError,
     NoFreeTasks,
     NotFound,
+    NotReady,
     PermissionDenied,
     PreparationError,
     RateLimited,
@@ -82,6 +84,14 @@ TaskRef = Union["Task", str]
 SCOPE_READ, SCOPE_RESULTS, SCOPE_WRITE = "tasks:read", "results:read", "tasks:write"
 FINISHED_STATES = ("completed", "failed", "cancelled")
 ACTIVE_STATES = ("queued", "processing")
+#: The sets of radiomic features: ``full`` holds the features of ``basic``.
+RADIOMICS_SETS = ("basic", "full")
+#: The parts of ``download()`` that are radiomic features: the table (CSV) and
+#: the same with its settings (JSON).
+RADIOMICS_PARTS = ("radiomics", "radiomics-json")
+#: How long ``wait()`` follows radiomic features that do not move, once every
+#: task has finished (seconds).
+_RADIOMICS_PATIENCE = 900.0
 #: States of an earlier task that make a re-run of the same scan a repeat.
 _HELD_STATES = ("queued", "processing", "completed")
 _LABEL_RX = re.compile(r"[A-Za-z0-9 ._-]{1,60}")
@@ -131,6 +141,11 @@ class Task:
     ``charged_now`` is True when ``charged`` counts toward this call: the
     platform queued the task for a request this call sent (also when the
     first answer was lost and the request was sent again).
+    ``radiomics`` is None for a task without radiomic features, else a dict:
+    ``set`` (``basic`` or ``full``), ``state`` (``requested``, ``computing``,
+    ``done`` or ``failed``, then with ``error``), ``computed_at``,
+    ``outdated`` (True once the mask was edited after that), ``credits``
+    (what they cost) and ``image`` (the version that computes them).
     """
     id: str
     state: str
@@ -158,17 +173,19 @@ class Task:
     replayed: bool = False
     earlier: bool = False
     charged_now: bool = False
+    radiomics: Optional[Dict[str, Any]] = None
     raw: Dict[str, Any] = field(default_factory=dict, repr=False)
 
     def _table(self):
+        columns, rows = display.with_radiomics([self], display.TASK_COLUMNS,
+                                               [display.task_row(self)])
         # A task this process queued (a generation) also shows what it charged.
         if not (self.charged_now or self.earlier or self.replayed):
-            return display.TASK_COLUMNS, [display.task_row(self)], []
+            return columns, rows, []
         fresh = self.charged_now and not self.earlier
-        row = display.task_row(self) + [_charge_text(self.charged) if fresh
-                                        else messages.text("table.earlier")]
+        charge = _charge_text(self.charged) if fresh else messages.text("table.earlier")
         notes = [] if fresh else [messages.text("table.force_note")]
-        return display.TASK_COLUMNS + ("charge",), [row], notes
+        return (*columns, "charge"), [rows[0] + [charge]], notes
 
     def __repr__(self) -> str:
         return display.text_table(*self._table())
@@ -190,6 +207,8 @@ class Task:
         known["queue_position"] = int(position) if position is not None else None
         for name in ("waited_seconds", "running_seconds"):
             known[name] = bounded(data.get(name), 0.0, _MAX_SECONDS)
+        features = data.get("radiomics")
+        known["radiomics"] = dict(features) if isinstance(features, dict) else None
         return cls(id=str(data["id"]), state=str(data.get("state") or ""),
                    output_ready=bool(data.get("output_ready")),
                    cancel_requested=bool(data.get("cancel_requested")), raw=dict(data),
@@ -284,13 +303,14 @@ class RunResult(display._Table, list):
             notes.append(messages.text("table.charged", credits=f"{self.charged_credits:.2f}"))
         if earlier:
             notes.append(messages.text("table.force_note"))
-        return ("scan", "task_id", "state", "charge"), rows, notes
+        return (*display.with_radiomics(self, ("scan", "task_id", "state", "charge"), rows), notes)
 
 
 class Downloads(display._Table, list):
     """The files a ``Client.download`` saved or found saved (a list of
     ``Path``), and ``skipped``: ``(task id, state)`` of tasks that had no
-    result. A notebook cell that ends in it shows a table."""
+    result (for radiomic features their own state, ``none`` when none were
+    asked for). A notebook cell that ends in it shows a table."""
 
     def __init__(self, paths: Iterable[Path] = (), skipped: Iterable[Tuple[str, str]] = ()):
         super().__init__(paths)
@@ -299,7 +319,8 @@ class Downloads(display._Table, list):
     def _table(self):
         rows: display.Rows = [[display.path_text(p)] for p in self]
         notes = [messages.text("table.no_result", task_id=printable(task_id),
-                               state=display.state_text(state)) for task_id, state in self.skipped]
+                               state=display.state_text(state))
+                 for task_id, state in self.skipped if state != "none"]    # a line says those
         return ("file",), rows, notes
 
 
@@ -349,7 +370,8 @@ class SavedCopies(display._Table, list):
 class ScanEstimate:
     """One scan of ``Client.estimate_run``: its original name and path,
     ``shape`` (the voxel grid) and ``credits`` (what its task costs before
-    free tasks). ``series`` is the DICOM series, when it has one."""
+    free tasks, radiomic features included). ``series`` is the DICOM series,
+    when it has one."""
     original_name: str
     original_path: str
     shape: Tuple[int, ...]
@@ -366,7 +388,10 @@ class RunEstimate:
     ``free_count`` how many of them the free tasks pay for;
     ``paid_credits`` the cost of the rest. ``budgets`` lists each budget
     with its balance (``{"budget", "name", "available_credits",
-    "sufficient"}``) and ``suggested`` the one the website would pick."""
+    "sufficient"}``) and ``suggested`` the one the website would pick.
+    With ``radiomics`` (the set asked for, else None),
+    ``radiomics_credits`` is the part of ``credits`` for the features, and
+    each task takes two free tasks."""
     model: str
     task: str
     scans: List[ScanEstimate]
@@ -379,6 +404,27 @@ class RunEstimate:
     free_tasks_left: int
     budgets: List[Dict[str, Any]]
     suggested: str
+    radiomics: Optional[str] = None
+    radiomics_credits: float = 0.0
+
+    def _cost_lines(self) -> List[Tuple[str, Dict[str, Any]]]:
+        """What it costs in all and what the free tasks leave to pay: each
+        line as a text's key and its fields."""
+        count, total, paid = len(self.scans), f"{self.credits:.2f}", f"{self.paid_credits:.2f}"
+        free = ("estimate.free", {"free": self.free_count, "paid": paid})
+        if self.radiomics is None:
+            # One scan: its row says what it costs.
+            lines = [("estimate.total", {"count": count, "credits": total})] if count > 1 else []
+            return lines + ([free] if self.free_count else [])
+        if not count:
+            return []
+        lines = [("run.plan_radiomics", {"count": count, "set": self.radiomics, "credits": total,
+                                         "radiomics": f"{self.radiomics_credits:.2f}"})]
+        if self.free_period:
+            return lines + [free]
+        used = min(self.free_tasks_left, 2 * count)
+        return lines + ([("run.plan_free_radiomics", {"used": used, "credits": paid})]
+                        if used else [])
 
     def _table(self):
         rows: display.Rows = [[s.original_name if not s.series else messages.text(
@@ -391,13 +437,7 @@ class RunEstimate:
         columns: Tuple[str, ...] = ("scan", "shape", "credits", "note")
         if not (self.skipped or self.failed):
             columns, rows = columns[:-1], [row[:-1] for row in rows]
-        notes = []
-        if len(self.scans) > 1:               # one scan: its row says what it costs
-            notes.append(messages.text("estimate.total", count=len(self.scans),
-                                       credits=f"{self.credits:.2f}"))
-        if self.free_count:
-            notes.append(messages.text("estimate.free", free=self.free_count,
-                                       paid=f"{self.paid_credits:.2f}"))
+        notes = [messages.text(key, **fields) for key, fields in self._cost_lines()]
         options = [o for o in self.budgets if isinstance(o, dict)]
         # Without a lab there is no choice to make: personal pays.
         if not any(str(o.get("budget", "")).startswith("lab:") for o in options):
@@ -719,13 +759,18 @@ class Client:
 
     def estimate(self, model: str, task: Optional[str] = None, *, upload_id: Optional[str] = None,
                  params: Optional[Dict[str, Any]] = None,
-                 shape: Optional[Sequence[int]] = None) -> Dict[str, Any]:
+                 shape: Optional[Sequence[int]] = None,
+                 radiomics: Optional[str] = None) -> Dict[str, Any]:
         """What one task would cost in credits, whether a free task covers
         it, and each budget's balance (``POST /api/v1/estimate``). Give
         ``shape`` (a scan's voxel grid, ``[X, Y, Z]``: no upload needed), an
         ``upload_id``, or ``params`` for a generation. ``task`` default None:
-        the model's default task. An unknown model or task is refused here
-        (``ConfigError``), before any request that could cost."""
+        the model's default task. ``radiomics`` (default None; options
+        ``"basic"`` or ``"full"``) adds the radiomic features of every
+        structure: ``radiomics_credits`` is their part of ``credits``. An
+        unknown model or task is refused here (``ConfigError``), before any
+        request that could cost."""
+        radiomics = _radiomics_set(radiomics)
         self.me()
         model_info, task_info = self._resolve(model, task, scan=params is None)
         model, task = model_info["id"], task_info["id"]
@@ -736,8 +781,14 @@ class Client:
             body["upload_id"] = upload_id
         if params is not None:
             body["params"] = params
-        return budget_mod.checked_estimate(
+        if radiomics is not None:
+            body["radiomics"] = radiomics
+        answer = budget_mod.checked_estimate(
             self._transport.json("POST", "/api/v1/estimate", json=body, idempotent=True))
+        if radiomics is not None and answer.get("radiomics_credits") is None:
+            # A platform from before radiomic features prices the task alone.
+            raise PermissionDenied(code="radiomics_unavailable")
+        return answer
 
     # ── tasks ─────────────────────────────────────────────────────────────────
     def tasks(self, state: str = "all", limit: int = 50, offset: int = 0,
@@ -777,27 +828,30 @@ class Client:
 
     # ── estimate a run ────────────────────────────────────────────────────────
     def estimate_run(self, paths: Union[PathLike, Sequence[PathLike]], model: str,
-                     task: Optional[str] = None, *, force: bool = False) -> RunEstimate:
+                     task: Optional[str] = None, *, radiomics: Optional[str] = None,
+                     force: bool = False) -> RunEstimate:
         """What ``run()`` would cost, without uploading anything: the scans
         are anonymized into a temporary folder (removed afterwards), each
         one's voxel grid is priced by the platform, and repeats are left out
         as ``run()`` would (``force=True``, default False, keeps them).
-        ``paths``, ``model`` and ``task`` (default None: the model's default
-        task) as for ``run()``. Needs only a key that may see tasks.
-        Returns a ``RunEstimate``."""
+        ``paths``, ``model``, ``task`` (default None: the model's default
+        task) and ``radiomics`` (default None) as for ``run()``. Needs only a
+        key that may see tasks. Returns a ``RunEstimate``."""
         with self._call("estimate"):
-            return self._estimate_run(paths, model, task, force=force)
+            return self._estimate_run(paths, model, task, radiomics=radiomics, force=force)
 
     def _estimate_run(self, paths: Any, model: str, task: Optional[str], *,
-                      force: bool) -> RunEstimate:
+                      radiomics: Optional[str], force: bool) -> RunEstimate:
         sources = _as_paths(paths)
         if not sources:
             raise ConfigError(messages.text("error.no_paths"), code="no_paths")
+        radiomics = _radiomics_set(radiomics)
         me = self.me()
         _require_scope(me, SCOPE_READ)
         model_info, task_info = self._resolve(model, task, scan=True)
+        self._check_radiomics(model_info["id"], task_info["id"], radiomics)
         job = self._new_job(model_info["id"], task_info["id"], label=None, text=None,
-                            force=force, max_credits=None, key=None)
+                            force=force, max_credits=None, key=None, radiomics=radiomics)
         try:
             self._survey(job, sources)
             estimate = job.estimate or {}
@@ -806,8 +860,9 @@ class Client:
             self._tell_failures(job)
         ready = [e for e in job.entries if e.ready]
         free = _free_state(self.budgets(), estimate)
-        free_count = budget_mod.free_cover(free, len(ready))
         costs = [e.credits for e in ready]
+        free_count, paid = budget_mod.paid_costs(free, costs, each=job.each,
+                                                 radiomics=job.radiomics_credits)
         return RunEstimate(
             model=job.model, task=job.task,
             scans=[ScanEstimate(original_name=e.name, original_path=e.path,
@@ -816,18 +871,28 @@ class Client:
             skipped=[e.skipped for e in job.entries if e.skipped],
             failed=[e.failure for e in job.entries if e.failure],
             credits=round(sum(costs), 2), free_count=free_count,
-            paid_credits=round(sum(costs[free_count:]), 2),
+            paid_credits=round(sum(paid), 2),
             free_period=bool(free.get("period_active")),
             free_tasks_left=int(free.get("free_tasks_left") or 0),
             budgets=list(estimate.get("budgets") or []),
-            suggested=str(estimate.get("suggested") or budget_mod.PERSONAL))
+            suggested=str(estimate.get("suggested") or budget_mod.PERSONAL),
+            radiomics=job.radiomics,
+            radiomics_credits=round(job.radiomics_credits * len(ready), 2))
+
+    def _check_radiomics(self, model: str, task: Optional[str],
+                         radiomics: Optional[str]) -> None:
+        """An account or a task without radiomic features stops here, before
+        any scan is read: the platform prices them for the smallest grid."""
+        if radiomics is not None:
+            self.estimate(model, task, shape=(1, 1, 1), radiomics=radiomics)
 
     # ── run ───────────────────────────────────────────────────────────────────
     def run(self, paths: Union[PathLike, Sequence[PathLike]], model: str,
             task: Optional[str] = None, *, budget: Optional[str] = None,
             label: Optional[str] = None, text: Optional[str] = None,
-            yes: bool = False, encrypt: Optional[bool] = None,
-            max_credits: Optional[float] = None, force: bool = False) -> RunResult:
+            radiomics: Optional[str] = None, yes: bool = False,
+            encrypt: Optional[bool] = None, max_credits: Optional[float] = None,
+            force: bool = False) -> RunResult:
         """Anonymize scans on this computer, upload them and queue one task
         per scan. Does not wait: use ``wait()``, then ``download()``.
 
@@ -866,6 +931,14 @@ class Client:
         ``text``
             Default None. The text query a task needs (``needs_text`` in
             ``models()``).
+        ``radiomics``
+            Default None (none). Options: ``"basic"`` (first-order, shape and
+            texture features of every structure) or ``"full"`` (these also on
+            filtered images), for a CT or MRI segmentation task. They are
+            computed after the segmentation and add to what the task costs; a
+            task with them takes two free tasks. ``wait()`` waits for them
+            too, and ``download(part="radiomics")`` saves the table.
+            ``compute_radiomics()`` does the same for a finished task.
         ``yes``
             Default False. True accepts the suggested budget and goes ahead
             when a DICOM folder holds several scans, without asking.
@@ -901,17 +974,17 @@ class Client:
         the resampled volume (the run says so for each such scan, and the
         record keeps it).
         """
-        return self._run(paths, model, task, budget=budget, label=label, text=text, yes=yes,
-                         encrypt=encrypt, max_credits=max_credits, force=force,
-                         interactive=self._interactive)
+        return self._run(paths, model, task, budget=budget, label=label, text=text,
+                         radiomics=radiomics, yes=yes, encrypt=encrypt,
+                         max_credits=max_credits, force=force, interactive=self._interactive)
 
     def run_in_background(self, paths: Union[PathLike, Sequence[PathLike]], model: str,
                           task: Optional[str] = None, **options: Any) -> BackgroundRun:
         """Start ``run()`` in a thread and return at once with a
         ``BackgroundRun`` to poll (``done()``), stop (``cancel()``) or
         collect (``result()``). ``paths``, ``model``, ``task`` and the
-        keyword ``options`` (``budget``, ``label``, ``text``, ``yes``,
-        ``encrypt``, ``max_credits``, ``force``) are those of ``run()``.
+        keyword ``options`` (``budget``, ``label``, ``text``, ``radiomics``,
+        ``yes``, ``encrypt``, ``max_credits``, ``force``) are those of ``run()``.
         Nothing is asked: a run that needs a budget choice fails with
         ``BudgetChoiceRequired``, so give ``budget`` (and ``yes`` for a
         DICOM folder with several scans). One run per client at a time."""
@@ -922,13 +995,14 @@ class Client:
             return self._run_scans(paths, model, task, **options)
 
     def _run_scans(self, paths: Any, model: str, task: Optional[str], *,
-                   budget: Optional[str], label: Optional[str], text: Optional[str], yes: bool,
-                   encrypt: Optional[bool], max_credits: Optional[float], force: bool,
-                   interactive: bool) -> RunResult:
+                   budget: Optional[str], label: Optional[str], text: Optional[str],
+                   radiomics: Optional[str], yes: bool, encrypt: Optional[bool],
+                   max_credits: Optional[float], force: bool, interactive: bool) -> RunResult:
         sources = _as_paths(paths)
         if not sources:
             raise ConfigError(messages.text("error.no_paths"), code="no_paths")
         label = _clean_label(label)
+        radiomics = _radiomics_set(radiomics)
         requested = budget_mod.parse_budget(budget if budget is not None else self.budget)
         cap = _parse_max_credits(max_credits) if max_credits is not None else self.max_credits
         asked_encrypt = encrypt if encrypt is not None else self.encrypt
@@ -940,16 +1014,17 @@ class Client:
             raise ConfigError(messages.text("error.text_required", model=model,
                                             task=task_info["id"]), code="text_required")
         key = encrypt_mod.decide(asked_encrypt, me.get("encryption"), self.base_url)
+        self._check_radiomics(model_info["id"], task_info["id"], radiomics)
         budgets = self.budgets()
         # Validates a named lab, and stops before any work when the choice
         # can only end in BudgetChoiceRequired (a lab, no free task that
         # could make the question unnecessary, nobody to ask).
-        budget_mod.plan(budgets, requested=requested,
-                        interactive=interactive or _free_possible(budgets), assume_yes=yes)
+        budget_mod.plan(budgets, requested=requested, assume_yes=yes,
+                        interactive=interactive or _free_possible(budgets, _free_each(radiomics)))
         if key is not None:
             self.reporter.say("run.encrypting")
         job = self._new_job(model_info["id"], task_info["id"], label=label, text=text,
-                            force=force, max_credits=cap, key=key)
+                            force=force, max_credits=cap, key=key, radiomics=radiomics)
         try:
             self._survey(job, sources)
             self._pay(job, budgets, requested, yes=yes, interactive=interactive)
@@ -1031,7 +1106,8 @@ class Client:
             self.reporter.say("run.scan_failed", name=entry.name, reason=entry.failure.message)
 
     def _new_job(self, model: str, task: str, *, label: Optional[str], text: Optional[str],
-                 force: bool, max_credits: Optional[float], key: Optional[bytes]) -> _Job:
+                 force: bool, max_credits: Optional[float], key: Optional[bytes],
+                 radiomics: Optional[str] = None) -> _Job:
         _remove_stale_workdirs()
         anonymize = _anonymizer()
         limits = self.me().get("limits") or {}
@@ -1047,7 +1123,7 @@ class Client:
         return _Job(anonymize=anonymize, mapping=mapping, uploader=uploader, workdir=workdir,
                     model=model, task=task, label=label, text=text, force=force,
                     max_credits=max_credits, key=key, max_bytes=_max_bytes(limits),
-                    text_digest=_text_digest(text))
+                    text_digest=_text_digest(text), radiomics=radiomics)
 
     # ── the survey: everything that happens before an upload ──────────────────
     def _survey(self, job: _Job, sources: List[PathLike]) -> None:
@@ -1253,7 +1329,16 @@ class Client:
                                             task_id=item.id)
                 self.reporter.say("run.already_done", name=entry.name, task_id=item.id,
                                   state=_state_text(item))
+                self._tell_radiomics(item, job.radiomics)
                 self._remove_prepared(entry)
+
+    def _tell_radiomics(self, item: Task, wanted: Optional[str]) -> None:
+        """An earlier task that comes back without the radiomic features
+        ``wanted``: say how to get them."""
+        if wanted is not None and not _has_radiomics(item, wanted):
+            key = "outdated" if display.radiomics_state(item) == "outdated" else "none"
+            self.reporter.say(f"radiomics.{key}", name=item.display_name, task_id=item.id,
+                              set=wanted)
 
     def _price(self, job: _Job) -> None:
         """Ask the platform what each scan costs from its voxel grid, once
@@ -1262,9 +1347,10 @@ class Client:
         for entry in [e for e in job.entries if e.ready]:
             shape = tuple(int(n) for n in list(entry.prepared.shape)[:3])
             if shape not in prices:
-                answer = self.estimate(job.model, job.task, shape=shape)
+                answer = self.estimate(job.model, job.task, shape=shape, radiomics=job.radiomics)
                 prices[shape] = _credits_of(answer.get("credits"))
                 job.estimate = answer
+                job.radiomics_credits = _credits_of(answer.get("radiomics_credits"))
             entry.credits = prices[shape]
 
     # ── paying ────────────────────────────────────────────────────────────────
@@ -1280,18 +1366,35 @@ class Client:
         state["free"] = _free_state(budgets, job.estimate)
         free = state["free"]
         count = len(ready)
-        expected_free = budget_mod.free_cover(free, count)
-        plan = budget_mod.plan(state, requested=requested, interactive=interactive,
-                               assume_yes=yes, count=count)
-        job.plan, job.yes = plan, yes
         costs = [e.credits for e in ready]
-        total = round(sum(costs), 2)
-        self.reporter.say("run.plan", count=count, credits=f"{total:.2f}")
-        if expected_free:
+        expected_free, paid_costs = budget_mod.paid_costs(free, costs, each=job.each,
+                                                          radiomics=job.radiomics_credits)
+        if job.max_credits is not None:
+            # The cap holds also when the free task left over for one more
+            # scan is spent elsewhere by then.
+            paid_costs = costs[expected_free:]
+        paid_credits = round(sum(paid_costs), 2)
+        plan = budget_mod.plan(state, requested=requested, interactive=interactive,
+                               assume_yes=yes, count=count, each=job.each)
+        job.plan, job.yes = plan, yes
+        total, used = f"{round(sum(costs), 2):.2f}", 0
+        if job.radiomics is None:
+            self.reporter.say("run.plan", count=count, credits=total)
+        else:
+            self.reporter.say("run.plan_radiomics", count=count, set=job.radiomics, credits=total,
+                              radiomics=f"{job.radiomics_credits * count:.2f}")
+            if requested != budget_mod.FREE and not free["period_active"]:
+                used = min(free["free_tasks_left"],
+                           job.each * (count if job.max_credits is None else expected_free))
+        if used:
+            self.reporter.say("run.plan_free_radiomics", used=used, credits=f"{paid_credits:.2f}")
+        elif expected_free:
             self.reporter.say("run.plan_free", free=expected_free, count=count)
         if plan.budget == budget_mod.FREE and requested == budget_mod.FREE:
             if expected_free == 0:
-                raise NoFreeTasks(extra={"budget": budget_mod.FREE})
+                one_left = job.radiomics is not None and _free_possible(state)
+                raise NoFreeTasks(messages.text("error.no_free_tasks_radiomics")
+                                  if one_left else None, extra={"budget": budget_mod.FREE})
             for entry in ready[expected_free:]:
                 entry.not_queued = ScanFailure(entry.name, entry.path, "no_free_tasks",
                                                messages.text("run.left_out.no_free_tasks"))
@@ -1303,20 +1406,10 @@ class Client:
                 entry.budget = budget_mod.FREE
             self._confirm_dicom(job, ready[:expected_free], 0.0, yes, interactive, False)
             return
-        paid = ready[expected_free:]
-        paid_credits = round(sum(e.credits for e in paid), 2)
         if job.max_credits is not None and paid_credits > job.max_credits + 1e-9:
             raise CreditCapExceeded(extra={"estimate": paid_credits,
                                            "max_credits": job.max_credits})
-        asked = False
-        paid_budget = plan.budget
-        if plan.budget == budget_mod.FREE:
-            paid_budget = None                         # the free tasks pay for everything
-        elif plan.ask:
-            paid_budget = budget_mod.ask(plan, credits=paid_credits, count=len(paid),
-                                         reporter=self.reporter, free_count=expected_free,
-                                         estimate_budgets=(job.estimate or {}).get("budgets"))
-            asked = True
+        paid_budget = self._choose_budget(plan, paid_costs, expected_free, job.estimate, budgets)
         job.paid_budget = paid_budget
         # A named budget is sent as given, and the server pays the first tasks
         # with free tasks. Under a spending cap the tasks the free tasks should
@@ -1330,18 +1423,46 @@ class Client:
                 entry.budget = budget_mod.FREE
             else:
                 entry.budget = paid_budget or budget_mod.FREE
-        if paid_budget and paid:
-            self.reporter.say("run.budget", budget=paid_budget)
-            available = _available(job.estimate, budgets, paid_budget)
-            if available is not None:
-                covers = budget_mod.covered([e.credits for e in paid], available)
-                if covers == 0:
-                    raise InsufficientCredits(extra={"budget": paid_budget})
-                if covers < len(paid):
-                    self.reporter.say("run.plan_covers", budget=paid_budget, covers=covers,
-                                      paid=len(paid))
         self._confirm_dicom(job, ready, paid_credits, yes or job.max_credits is not None,
-                            interactive, asked)
+                            interactive, plan.ask)
+
+    def _choose_budget(self, plan: budget_mod.BudgetPlan, costs: Sequence[float],
+                       free_count: int, estimate: Optional[Dict[str, Any]],
+                       budgets: Dict[str, Any]) -> Optional[str]:
+        """The budget that pays ``costs``, one per task beyond the
+        ``free_count`` free ones: the plan's, or the answer to its question;
+        None when the free tasks pay for everything. Stops when it cannot
+        pay for one task, and says when it cannot pay for all."""
+        if plan.budget == budget_mod.FREE:
+            return None
+        budget = plan.budget if not plan.ask else budget_mod.ask(
+            plan, credits=round(sum(costs), 2), count=len(costs), reporter=self.reporter,
+            free_count=free_count, estimate_budgets=(estimate or {}).get("budgets"))
+        if budget and costs:
+            self.reporter.say("run.budget", budget=budget)
+            available = _available(estimate, budgets, budget)
+            if available is not None:
+                covers = budget_mod.covered(costs, available)
+                if covers == 0:
+                    raise InsufficientCredits(extra={"budget": budget})
+                if covers < len(costs):
+                    self.reporter.say("run.plan_covers", budget=budget, covers=covers,
+                                      paid=len(costs))
+        return budget
+
+    def _next_budget(self, plan: Optional[budget_mod.BudgetPlan], *, yes: bool,
+                     interactive: bool, credits: float, count: int,
+                     estimate: Optional[Dict[str, Any]]) -> str:
+        """Rule 4: a task sent as ``free`` was refused because the free task
+        was spent elsewhere. Who pays from then on follows rule 3."""
+        if plan is None or not plan.has_lab:
+            return budget_mod.PERSONAL
+        if yes:
+            return plan.suggested
+        if interactive:
+            return budget_mod.ask(plan, credits=credits, count=count, reporter=self.reporter,
+                                  estimate_budgets=(estimate or {}).get("budgets"))
+        raise BudgetChoiceRequired(plan.options, suggested=plan.suggested) from None
 
     def _confirm_dicom(self, job: _Job, ready: List[_Entry], credits: float, yes: bool,
                        interactive: bool, asked: bool) -> None:
@@ -1364,25 +1485,16 @@ class Client:
         raise ConfirmationRequired(extra={"count": count, "credits": f"{credits:.2f}"})
 
     def _fallback_budget(self, job: _Job, interactive: bool) -> str:
-        """Rule 4: a task sent as ``free`` was refused because the free task
-        was spent elsewhere. The remaining tasks follow rule 3 (asked once)."""
+        """The budget of the remaining tasks once a free one was refused
+        (``_next_budget``), chosen once for the run."""
         with self._pay_lock:
             if job.paid_budget:
                 return job.paid_budget
-            plan = job.plan
             remaining = [e for e in job.entries if e.ready and e.task is None
                          and e.budget == budget_mod.FREE]
-            if plan is None or not plan.has_lab:
-                job.paid_budget = budget_mod.PERSONAL
-            elif job.yes:
-                job.paid_budget = plan.suggested
-            elif interactive:
-                job.paid_budget = budget_mod.ask(
-                    plan, credits=round(sum(e.credits for e in remaining), 2),
-                    count=len(remaining), reporter=self.reporter,
-                    estimate_budgets=(job.estimate or {}).get("budgets"))
-            else:
-                raise BudgetChoiceRequired(plan.options, suggested=plan.suggested)
+            job.paid_budget = self._next_budget(
+                job.plan, yes=job.yes, interactive=interactive, count=len(remaining),
+                credits=round(sum(e.credits for e in remaining), 2), estimate=job.estimate)
             self.reporter.say("run.free_ran_out", budget=job.paid_budget)
             return job.paid_budget
 
@@ -1512,6 +1624,8 @@ class Client:
                 body = {"upload_id": entry.upload_id, "model": job.model, "task": job.task,
                         "budget": entry.budget or budget_mod.PERSONAL,
                         "name": _sent_name(entry), "label": job.label, "text": job.text}
+                if job.radiomics is not None:
+                    body["radiomics"] = job.radiomics
                 try:
                     answer, attempts, ran = self._submit(body, key)
                 except NoFreeTasks:
@@ -1550,6 +1664,8 @@ class Client:
         self._free_settled(job, entry)
         self._record(job, "record_task", code, task.id, job.model, job.task, job.text_digest)
         self._say_queued(task, answer, expected=entry.recovering or attempts > 1)
+        if replayed and not task.charged_now:       # an earlier request, maybe without them
+            self._tell_radiomics(task, job.radiomics)
 
     @staticmethod
     def _submit_turn(job: _Job, entry: _Entry) -> Any:
@@ -1596,18 +1712,20 @@ class Client:
             self.reporter.say("run.left_out", name=entry.name,
                               reason=messages.text(f"run.left_out.{code}"))
 
-    def _submit(self, body: Dict[str, Any], key: str) -> Tuple[Dict[str, Any], int, bool]:
-        """POST /api/v1/tasks with ``key``, waiting while the account has the
-        maximum number of API tasks waiting or running. Returns the answer,
-        how many attempts the last request took, and whether an attempt of
-        this submit may have run on the server without its answer arriving
-        (then a replayed answer is this submit's own task)."""
+    def _submit(self, body: Dict[str, Any], key: str, path: str = "/api/v1/tasks",
+                waiting: str = "run.active_cap_wait") -> Tuple[Dict[str, Any], int, bool]:
+        """POST ``path`` with ``key``, waiting (the text ``waiting`` says so)
+        while the account has the maximum number of API tasks waiting or
+        running. Returns the answer, how many attempts the last request
+        took, and whether an attempt of this submit may have run on the
+        server without its answer arriving (then a replayed answer is this
+        submit's own task)."""
         waited, ran = 0.0, False
         try:
             while True:
                 try:
                     answer = self._transport.json(
-                        "POST", "/api/v1/tasks", json=body, headers={"Idempotency-Key": key},
+                        "POST", path, json=body, headers={"Idempotency-Key": key},
                         idempotent=True,
                         retry_codes=("rate_limited", "queue_full", "storage_full",
                                      "temporarily_unavailable"))
@@ -1621,7 +1739,7 @@ class Client:
                     seconds = max(minimum, full.retry_after or 60.0)
                     if waited + seconds > _ACTIVE_CAP_MAX_WAIT:
                         raise
-                    self.reporter.say("run.active_cap_wait", limit=full.extra.get("limit", "?"),
+                    self.reporter.say(waiting, limit=full.extra.get("limit", "?"),
                                       seconds=int(seconds))
                     self._transport.pause(seconds)
                     waited += seconds
@@ -1775,17 +1893,8 @@ class Client:
                 except NoFreeTasks:
                     if requested == budget_mod.FREE or body["budget"] != budget_mod.FREE:
                         raise
-                    if not plan.has_lab:
-                        chosen = budget_mod.PERSONAL
-                    elif yes:
-                        chosen = plan.suggested
-                    elif self._interactive:
-                        chosen = budget_mod.ask(plan, credits=credits, count=1,
-                                                reporter=self.reporter,
-                                                estimate_budgets=estimate.get("budgets"))
-                    else:
-                        raise BudgetChoiceRequired(plan.options, suggested=plan.suggested) \
-                            from None
+                    chosen = self._next_budget(plan, yes=yes, interactive=self._interactive,
+                                               credits=credits, count=1, estimate=estimate)
                     if cap is not None and credits > cap + 1e-9:
                         raise CreditCapExceeded(extra={"estimate": credits, "max_credits": cap}) \
                             from None
@@ -1884,6 +1993,177 @@ class Client:
         if self._default_record:
             auth.private_dir(self.mapping_path.parent, levels=2)   # records, config folder
 
+    # ── radiomic features of finished tasks ───────────────────────────────────
+    def compute_radiomics(self, tasks: Union[TaskRef, Iterable[TaskRef]],
+                          radiomics: str = "basic", *, budget: Optional[str] = None,
+                          yes: bool = False, max_credits: Optional[float] = None
+                          ) -> Union[Task, List[Task]]:
+        """Ask for the radiomic features of completed segmentation tasks. Does
+        not wait: use ``wait()``, then ``download(part="radiomics")``.
+
+        Example::
+
+            tasks = nalvera.compute_radiomics(finished, radiomics="basic",
+                                              budget="personal")
+
+        ``tasks``
+            Required. A ``Task`` or its id (returns the ``Task``), or a list
+            of them (returns a list). The ``radiomics`` of the objects given
+            is brought up to date too.
+        ``radiomics``
+            Default ``"basic"`` (first-order, shape and texture features of
+            every structure). Options: ``"full"`` (these also on filtered
+            images). New features replace the task's earlier ones.
+        ``budget``, ``yes``, ``max_credits``
+            As for ``run()``: each task takes one free task first.
+            ``estimate(..., radiomics=)`` names the price.
+
+        Asking again costs nothing: a task whose features are ready or on
+        their way is left as it is, unless its mask was edited since or
+        ``"full"`` is asked for a task that has ``"basic"``. A task that has
+        not completed is left out; with no completed task, ``NotReady`` is
+        raised. A calculation that fails is not charged."""
+        with self._call("radiomics"):
+            return self._compute_radiomics(tasks, radiomics, budget=budget, yes=yes,
+                                           max_credits=max_credits)
+
+    def _compute_radiomics(self, tasks: Any, radiomics: str, *, budget: Optional[str],
+                           yes: bool, max_credits: Optional[float]) -> Any:
+        wanted = _radiomics_set(radiomics or "")
+        assert wanted is not None
+        requested = budget_mod.parse_budget(budget if budget is not None else self.budget)
+        cap = _parse_max_credits(max_credits) if max_credits is not None else self.max_credits
+        refs = _as_refs(tasks)
+        if not refs:
+            raise ConfigError(messages.text("error.no_task_ids"), code="no_task_ids")
+        me = self.me()
+        _check_version(me)
+        _require_scope(me, SCOPE_WRITE)
+        ids = list(dict.fromkeys(_task_id(r) for r in refs))
+        given = {_task_id(r): r for r in refs}
+        current: Dict[str, Task] = {}
+        for tid, item in self._lookup(ids).items():
+            if item is None:
+                raise NotFound()
+            current[tid] = self._local(item, given[tid])
+        if not any(t.state == "completed" for t in current.values()):
+            first = current[ids[0]]
+            raise NotReady(messages.text("radiomics.not_completed", state=_state_text(first),
+                                         name=printable(first.display_name)),
+                           extra={"state": first.state})
+        todo = [current[tid] for tid in ids if self._needs_radiomics(current[tid], wanted)]
+        try:
+            if todo:
+                self._ask_radiomics(todo, wanted, current, requested=requested, cap=cap, yes=yes)
+        finally:
+            for ref in refs:
+                if isinstance(ref, Task):
+                    ref.radiomics = current[ref.id].radiomics
+        if isinstance(tasks, (str, Task)):
+            return current[ids[0]]
+        return display.TaskList(current[tid] for tid in ids)
+
+    def _needs_radiomics(self, item: Task, wanted: str) -> bool:
+        """Whether the platform has to compute ``wanted`` for this task; says
+        why not. One calculation runs at a time: a task's features on their
+        way are never asked for again, whatever their set."""
+        name = item.display_name
+        if item.state != "completed":
+            self.reporter.say("radiomics.not_completed", name=name, state=_state_text(item))
+            return False
+        if _computing_radiomics(item) or _has_radiomics(item, wanted):
+            self._say_has_radiomics(item)
+            return False
+        return True
+
+    def _say_has_radiomics(self, item: Task) -> None:
+        self.reporter.say("radiomics.already", name=item.display_name,
+                          set=(item.radiomics or {}).get("set"),
+                          state=display.state_text(display.radiomics_state(item)))
+
+    def _ask_radiomics(self, todo: List[Task], wanted: str, current: Dict[str, Task], *,
+                       requested: Optional[str], cap: Optional[float], yes: bool) -> None:
+        """Price the calculations, choose who pays (the rules of budget.py,
+        one free task each) and ask for one after the other; ``current``
+        gets each task as the platform then answers it."""
+        prices: Dict[Tuple[Any, Any], float] = {}
+        estimate: Dict[str, Any] = {}
+        for item in todo:
+            if (item.model, item.task) not in prices:
+                try:
+                    estimate = self.estimate(str(item.model), item.task, shape=(1, 1, 1),
+                                             radiomics=wanted)
+                except (ConfigError, InvalidRequest) as error:
+                    # A generation, a task without a mask, a model no longer there.
+                    raise InvalidRequest(messages.text(
+                        "error.scan_named", name=printable(item.display_name),
+                        reason=messages.text("error.radiomics_invalid")),
+                        code="radiomics_invalid", status=error.status) from None
+                prices[item.model, item.task] = _credits_of(estimate.get("radiomics_credits"))
+        budgets = self.budgets()
+        state = {**budgets, "free": _free_state(budgets, estimate)}
+        costs = [prices[t.model, t.task] for t in todo]
+        free_count, paid = budget_mod.paid_costs(state["free"], costs)
+        plan = budget_mod.plan(state, requested=requested, interactive=self._interactive,
+                               assume_yes=yes, count=len(todo))
+        self.reporter.say("radiomics.plan", count=len(todo), set=wanted,
+                          credits=f"{sum(costs):.2f}")
+        if free_count:
+            self.reporter.say("run.plan_free", free=free_count, count=len(todo))
+        if requested == budget_mod.FREE:
+            if not free_count:
+                raise NoFreeTasks(extra={"budget": budget_mod.FREE})
+            if paid:
+                self.reporter.say("run.free_only_partial", free=free_count, left=len(paid))
+            todo, paid = todo[:free_count], []
+        if cap is not None and sum(paid) > cap + 1e-9:
+            raise _radiomics_cap(sum(paid), cap)
+        chosen = self._choose_budget(plan, paid, free_count, estimate, budgets)
+        # Sent as "free" where a free task pays, as in a run (_pay).
+        free_first = free_count if requested is None or cap is not None else 0
+        charged, asked = 0.0, []
+        try:
+            for number, item in enumerate(todo):
+                pays = budget_mod.FREE if number < free_first or chosen is None else chosen
+                key = generate_mod.new_idempotency_key()
+                while True:
+                    if pays != budget_mod.FREE and cap is not None \
+                            and charged + costs[number] > cap + 1e-9:
+                        raise _radiomics_cap(charged + costs[number], cap)
+                    try:
+                        answer, _attempts, ran = self._submit(
+                            {"radiomics": wanted, "budget": pays}, key,
+                            path=f"/api/v1/tasks/{item.id}/radiomics", waiting="radiomics.cap_wait")
+                    except NoFreeTasks:
+                        if requested == budget_mod.FREE or pays != budget_mod.FREE:
+                            raise
+                        if chosen is None:
+                            chosen = self._next_budget(
+                                plan, yes=yes, interactive=self._interactive,
+                                credits=sum(costs[number:]), count=len(todo) - number,
+                                estimate=estimate)
+                        self.reporter.say("run.free_ran_out", budget=chosen)
+                        pays, free_first = chosen, 0
+                        continue             # the same key: the refused request made nothing
+                    except NotReady:
+                        # Asked for elsewhere since: nothing was charged here.
+                        current[item.id] = self._local(self.task(item.id), item)
+                        self._say_has_radiomics(current[item.id])
+                        break
+                    replayed = bool(answer.get("idempotent_replay"))
+                    result = self._local(Task.from_api(
+                        answer["task"], charged=answer.get("charged"), replayed=replayed,
+                        charged_now=_counts(replayed, ran)), item)
+                    charged += _credits_of((result.charged or {}).get("credits"))
+                    current[item.id] = result
+                    asked.append(result)
+                    self.reporter.say("radiomics.asked", name=result.display_name, set=wanted,
+                                      charge=_charge_text(result.charged))
+                    break
+        except NalveraError as error:
+            error.tasks = asked                              # type: ignore[attr-defined]
+            raise
+
     # ── wait ──────────────────────────────────────────────────────────────────
     def wait(self, tasks: Union[TaskRef, Iterable[TaskRef], None] = None, *,
              timeout: Optional[float] = None,
@@ -1914,9 +2194,11 @@ class Client:
         time running (in a notebook as one table redrawn in place), then a
         summary. Checks no more often than the key's ``min_poll_seconds``,
         slowing to every 30 seconds while nothing changes. Finished tasks
-        return at once. Stopping the cell raises ``WaitInterrupted``;
-        the tasks keep running, and ``nalvera.wait()`` picks them up
-        again."""
+        return at once. Radiomic features that were asked for are waited for
+        too; once every task has finished, that ends after 15 minutes
+        without a change or at ``timeout``, with a line and no error.
+        Stopping the cell raises ``WaitInterrupted``; the tasks keep
+        running, and ``nalvera.wait()`` picks them up again."""
         with self._call("wait"):
             return self._wait(tasks, timeout=timeout, poll_seconds=poll_seconds)
 
@@ -1928,10 +2210,10 @@ class Client:
             return display.TaskList()
         ids = list(dict.fromkeys(_task_id(r) for r in refs))
         known: Dict[str, Task] = {_task_id(r): r for r in refs if isinstance(r, Task)}
-        shown: Dict[str, Tuple[str, Optional[int], bool]] = {}
+        shown: Dict[str, Tuple[str, Optional[int], bool, str]] = {}
         live = self.reporter.supports_live and len(ids) <= _LIVE_TABLE_MAX_ROWS
         clock = self._transport.clock
-        start = clock()
+        start = moved = clock()
         minimum = interval = None
         current: Dict[str, Task] = {}
         try:
@@ -1941,7 +2223,8 @@ class Client:
                 lines = []
                 for tid in ids:
                     item = current[tid]
-                    mark = (item.state, item.queue_position, item.cancel_requested)
+                    mark = (item.state, item.queue_position, item.cancel_requested,
+                            display.radiomics_state(item))
                     fields = self._wait_fields(item)
                     lines.append(messages.text("wait.line", **fields))
                     if shown.get(tid) != mark:
@@ -1951,20 +2234,27 @@ class Client:
                             self.reporter.say("wait.line", **fields)
                 if live:
                     self.reporter.live(lines)
-                if all(current[tid].finished for tid in ids):
+                if all(_settled(current[tid]) for tid in ids):
                     break
                 if minimum is None:
                     minimum = _poll_floor(self.me().get("limits") or {})
                     interval = max(minimum, float(poll_seconds or 0))
-                if timeout is not None and clock() - start + interval > timeout:
+                moved = clock() if changed else moved
+                late = timeout is not None and clock() - start + interval > timeout
+                if all(current[tid].finished for tid in ids):
+                    # Only radiomic features are to come: the results are there.
+                    if late or clock() - moved + interval > _RADIOMICS_PATIENCE:
+                        break
+                elif late:
                     raise NalveraError(messages.text("error.wait_timeout",
-                                                     seconds=int(timeout)),
+                                                     seconds=int(timeout or 0)),
                                        code="wait_timeout")
                 self._transport.pause(interval)
                 interval = max(minimum, float(poll_seconds or 0)) if changed \
                     else min(_MAX_POLL_SECONDS, interval * 1.5)
                 known.update(current)
         except KeyboardInterrupt:
+            self._say_radiomics_pending(current.values())
             raise WaitInterrupted([current.get(t) or known.get(t) or t for t in ids]) from None
         except NalveraError as error:
             if error.code != "wait_timeout":           # its text says the tasks keep running
@@ -1985,7 +2275,16 @@ class Client:
         for item in done:
             if item.state == "failed" and item.error:
                 self.reporter.say("wait.failed_detail", name=item.display_name, error=item.error)
+            if item.state == "completed" and display.radiomics_state(item) == "failed":
+                self.reporter.say("wait.radiomics_failed", name=item.display_name,
+                                  error=str((item.radiomics or {}).get("error") or "-").rstrip("."))
+        self._say_radiomics_pending(done)
         return done
+
+    def _say_radiomics_pending(self, items: Iterable[Task]) -> None:
+        ids = [t.id for t in items if _computing_radiomics(t)]
+        if ids:
+            self.reporter.say("wait.radiomics_pending", count=len(ids), ids=" ".join(ids))
 
     def _active_refs(self) -> List[Task]:
         """Every task of the account that is waiting or running (one request
@@ -2001,11 +2300,11 @@ class Client:
         return found
 
     def _fetch(self, ids: List[str], known: Dict[str, Any]) -> Dict[str, Task]:
-        """The tasks' current state. A finished task is final: what is known
+        """The tasks' current state. A settled task is final: what is known
         of it needs no request. The others: a few one by one, many through
         the list (one request per 100 tasks)."""
         found: Dict[str, Task] = {tid: known[tid] for tid in ids
-                                  if isinstance(known.get(tid), Task) and known[tid].finished}
+                                  if isinstance(known.get(tid), Task) and _settled(known[tid])}
         pending = [tid for tid in ids if tid not in found]
         if len(pending) > 3:
             found.update(self._from_list(pending))
@@ -2045,11 +2344,15 @@ class Client:
         return found
 
     def _wait_fields(self, item: Task) -> Dict[str, Any]:
-        position = ""
+        position = radiomics = ""
         if item.state == "queued" and item.queue_position is not None:
             position = messages.text("wait.position", position=item.queue_position)
+        if item.state == "completed" and display.radiomics_state(item) != "none":
+            radiomics = messages.text("wait.radiomics", state=display.state_text(
+                display.radiomics_state(item)))
         return {"name": printable(item.display_name), "state": _state_text(item),
-                "position": position, "waited": _duration(item.waited_seconds),
+                "position": position, "radiomics": radiomics,
+                "waited": _duration(item.waited_seconds),
                 "running": _duration(item.running_seconds)}
 
     def _wait_line(self, item: Task) -> str:
@@ -2077,7 +2380,9 @@ class Client:
         ``part``
             Default None: the whole result (a generation with several files
             comes as one ZIP). Options: one of the task's ``parts``, such as
-            ``"image"`` or ``"mask"``.
+            ``"image"`` or ``"mask"``; ``"radiomics"`` for the table of its
+            radiomic features (CSV: one row per structure, one column per
+            feature) or ``"radiomics-json"`` (these with their settings).
         ``overwrite``
             Default False. True downloads every result again and replaces
             the file of the same name.
@@ -2108,13 +2413,25 @@ class Client:
         self._check_allowed(str(folder))
         items, skipped = [], []
         for ref in refs:
-            item = ref if isinstance(ref, Task) and ref.state == "completed" else self.task(ref)
+            item = ref if isinstance(ref, Task) and ref.state == "completed" \
+                and _has_part(ref, part) else self.task(ref)
             item = self._local(item, ref)
             if item.state != "completed":
                 skipped.append((item.id, item.state))
                 self.reporter.say("download.skipped", name=item.display_name,
                                   state=_state_text(item))
                 continue
+            if not _has_part(item, part):
+                state = display.radiomics_state(item)
+                skipped.append((item.id, state))
+                if state == "none":
+                    self._tell_radiomics(item, "basic")
+                else:
+                    self.reporter.say("download.radiomics_skipped", name=item.display_name,
+                                      state=display.state_text(state))
+                continue
+            if part in RADIOMICS_PARTS and display.radiomics_state(item) == "outdated":
+                self._tell_radiomics(item, str((item.radiomics or {}).get("set")))
             items.append(item)
         kept: Dict[int, Path] = {}
         fetch: List[Task] = []
@@ -2143,7 +2460,10 @@ class Client:
             raise ConfigError(messages.text("error.no_local_record",
                                             path=printable(str(self.mapping_path))),
                               code="no_local_record")
-        pending = _not_downloaded(self._record_rows(), part)
+        if part in RADIOMICS_PARTS:
+            return self._download_pending_radiomics(folder, str(part))
+        ids, there = _recorded_results(self._record_rows())
+        pending = [t for t in ids if (t, part or "") not in there]
         if not pending:
             self.reporter.say("download.nothing_new", path=str(self.mapping_path))
             return Downloads()
@@ -2158,6 +2478,22 @@ class Client:
             self.reporter.say("download.still_running", count=running)
         return saved
 
+    def _download_pending_radiomics(self, folder: Path, part: str) -> Downloads:
+        """``download(part="radiomics")`` with no tasks: the tables of the
+        record's tasks that are not saved yet. A table can be computed again,
+        so the tasks themselves say which it is."""
+        _require_scope(self.me(), SCOPE_RESULTS)
+        ids, there = _recorded_results(self._record_rows())
+        found = self._from_list(ids) if ids else {}
+        listed = [found[t] for t in ids if t in found]
+        ready = [t for t in listed if _has_part(t, part)
+                 and (t.id, _part_key(t, part)) not in there]
+        saved = self.download(ready, out=folder, part=part) if ready else Downloads()
+        if not ready:
+            self.reporter.say("download.nothing_new", path=str(self.mapping_path))
+        self._say_radiomics_pending(listed)
+        return saved
+
     def _saved_result(self, item: Task, folder: Path, part: Optional[str]) -> Optional[Path]:
         """The result (or ``part``) an earlier call saved in ``folder``, when
         it is still there with the size the record holds; None otherwise. A
@@ -2165,7 +2501,7 @@ class Client:
         downloaded again under a new name."""
         for row in reversed(self._record_rows()):
             if row.get("task_id") != item.id or not row.get("result_path") \
-                    or (row.get("result_part") or "") != (part or ""):
+                    or (row.get("result_part") or "") != (_part_key(item, part) or ""):
                 continue
             path = Path(row["result_path"])
             if path.parent != folder:
@@ -2300,7 +2636,7 @@ class Client:
             raise
         with self._partials_lock:
             self._partials.discard(str(temp))
-        self._record_result(item.id, target, part)
+        self._record_result(item.id, target, _part_key(item, part))
         if existing is not None:
             self.reporter.say("download.renamed", name=item.display_name,
                               existing=existing.name, path=display.path_text(target, cut=False))
@@ -2512,6 +2848,13 @@ class _Job:
     halted: Optional[str] = None
     # Under a spending cap: one paid submit and its settling at a time.
     submit_lock: Any = field(default_factory=threading.Lock)
+    radiomics: Optional[str] = None          # the set asked for with every scan
+    radiomics_credits: float = 0.0           # their part of each scan's credits
+
+    @property
+    def each(self) -> int:
+        """The free tasks one scan takes."""
+        return _free_each(self.radiomics)
 
 
 class BackgroundRun:
@@ -2525,16 +2868,16 @@ class BackgroundRun:
 
     def __init__(self, client: Client, paths: Any, model: str, task: Optional[str],
                  options: Dict[str, Any]):
-        unknown = set(options) - {"budget", "label", "text", "yes", "encrypt", "max_credits",
-                                  "force"}
+        unknown = set(options) - {"budget", "label", "text", "radiomics", "yes", "encrypt",
+                                  "max_credits", "force"}
         if unknown:
             raise TypeError(f"unexpected arguments: {', '.join(sorted(unknown))}")
         self._client = client
         self._result: Optional[RunResult] = None
         self._error: Optional[BaseException] = None
         self._finished = threading.Event()
-        kwargs = {"budget": None, "label": None, "text": None, "yes": False, "encrypt": None,
-                  "max_credits": None, "force": False, **options}
+        kwargs = {"budget": None, "label": None, "text": None, "radiomics": None, "yes": False,
+                  "encrypt": None, "max_credits": None, "force": False, **options}
 
         def work() -> None:
             try:
@@ -2653,9 +2996,65 @@ def _free_state(budgets: Dict[str, Any], estimate: Optional[Dict[str, Any]]) -> 
     return {"period_active": period, "free_tasks_left": left}
 
 
-def _free_possible(budgets: Dict[str, Any]) -> bool:
-    free = budgets.get("free") or {}
-    return bool(free.get("period_active")) or int(free.get("free_tasks_left") or 0) > 0
+def _free_possible(budgets: Dict[str, Any], each: int = 1) -> bool:
+    """Whether free tasks can pay for one task that takes ``each`` of them."""
+    return budget_mod.free_cover(budgets.get("free") or {}, 1, each) == 1
+
+
+def _free_each(radiomics: Optional[str]) -> int:
+    """The free tasks one task takes: a second one with radiomic features."""
+    return 1 if radiomics is None else 2
+
+
+def _radiomics_set(value: Optional[str]) -> Optional[str]:
+    """``basic`` or ``full`` (any case); None when none are asked for."""
+    if value is None:
+        return None
+    cleaned = str(value).strip().lower()
+    if cleaned not in RADIOMICS_SETS:
+        raise ConfigError(messages.text("error.radiomics_invalid"), code="radiomics_invalid")
+    return cleaned
+
+
+def _has_radiomics(item: Task, wanted: str) -> bool:
+    """Whether the task's radiomic features hold the set ``wanted``, ready or
+    on their way (full holds basic)."""
+    return display.radiomics_state(item) in ("requested", "computing", "done") \
+        and (item.radiomics or {}).get("set") in (wanted, "full")
+
+
+def _computing_radiomics(item: Task) -> bool:
+    """Whether a completed task's radiomic features are still to come."""
+    return item.state == "completed" \
+        and display.radiomics_state(item) in ("requested", "computing")
+
+
+def _settled(item: Task) -> bool:
+    """Whether nothing of the task is still to come: it has finished, and so
+    have its radiomic features."""
+    return item.finished and not _computing_radiomics(item)
+
+
+def _has_part(item: Task, part: Optional[str]) -> bool:
+    """Whether ``part`` of a completed task can be there, as far as the task
+    says: its radiomic features only once they are computed."""
+    return part not in RADIOMICS_PARTS or (
+        item.state == "completed" and display.radiomics_state(item) in ("done", "outdated"))
+
+
+def _part_key(item: Task, part: Optional[str]) -> Optional[str]:
+    """How the record names a saved part. Radiomic features can be computed
+    again, so theirs also holds the time of the calculation: an earlier
+    table is never taken for the new one."""
+    if part not in RADIOMICS_PARTS:
+        return part
+    return f"{part} {(item.radiomics or {}).get('computed_at') or ''}".strip()
+
+
+def _radiomics_cap(credits: float, cap: float) -> CreditCapExceeded:
+    fields = {"estimate": f"{credits:.2f}", "max_credits": f"{cap:.2f}"}
+    return CreditCapExceeded(messages.text("error.max_credits_radiomics", **fields),
+                             extra={"estimate": round(credits, 2), "max_credits": cap})
 
 
 def _available(estimate: Optional[Dict[str, Any]], budgets: Dict[str, Any],
@@ -2723,20 +3122,7 @@ def _counts(replayed: bool, ran: bool) -> bool:
     return not replayed or ran
 
 
-def _charge_text(charged: Optional[Dict[str, Any]]) -> str:
-    """What a submit charged, in words (``run.charge_*``)."""
-    charged = charged if isinstance(charged, dict) else {}
-    try:
-        credits = f"{float(charged.get('credits') or 0.0):.2f}"
-    except (TypeError, ValueError):
-        credits = "-"
-    source = charged.get("source")
-    if source == "free":
-        return messages.text("run.charge_free")
-    if source == "lab":
-        return messages.text("run.charge_lab", credits=credits,
-                             lab_id=printable(charged.get("lab_id")))
-    return messages.text("run.charge_personal", credits=credits)
+_charge_text = display.charge_text
 
 
 def _generation_key(email: str, base_url: str, label: str, model: str, task: str,
@@ -2758,20 +3144,12 @@ def _params_digest(params: Dict[str, Any]) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
-def _not_downloaded(rows: List[Dict[str, Any]], part: Optional[str] = None) -> List[str]:
-    """The task ids of the record, in its order, with no saved result (of
-    ``part``) that is still there."""
-    order: Dict[str, None] = {}
-    saved = set()
-    for row in rows:
-        task_id = str(row.get("task_id") or "")
-        if not task_id:
-            continue
-        order.setdefault(task_id, None)
-        path = row.get("result_path")
-        if path and (row.get("result_part") or "") == (part or "") and os.path.exists(path):
-            saved.add(task_id)
-    return [t for t in order if t not in saved]
+def _recorded_results(rows: List[Dict[str, Any]]) -> Tuple[List[str], set]:
+    """The record's task ids, in its order, and ``(task id, part)`` of each
+    saved result that is still there."""
+    ids = list(dict.fromkeys(str(r["task_id"]) for r in rows if r.get("task_id")))
+    return ids, {(str(r.get("task_id")), r.get("result_part") or "") for r in rows
+                 if r.get("result_path") and os.path.exists(r["result_path"])}
 
 
 def _parse_time(value: Any) -> Optional[datetime]:
@@ -3101,7 +3479,9 @@ _MAX_BASE_BYTES = 240
 def _result_base(stem: str, item: Task, part: Optional[str]) -> str:
     """A result's file name without its extension:
     ``<stem>__<model>__<task>[__<part>]``, each made safe, never a
-    reserved device name, at most ``_MAX_BASE_BYTES`` bytes."""
+    reserved device name, at most ``_MAX_BASE_BYTES`` bytes. Both files of
+    radiomic features are named ``radiomics``."""
+    part = "radiomics" if part in RADIOMICS_PARTS else part
     base = "__".join(_safe(x) for x in (stem, item.model or "model", item.task or "default")
                      + ((part,) if part else ()))
     if base.split(".")[0].rstrip(" ").upper() in _RESERVED_NAMES:

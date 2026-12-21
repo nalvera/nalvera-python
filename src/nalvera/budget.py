@@ -25,12 +25,16 @@ account's own free tasks). The package decides what it SENDS:
    elsewhere): the remaining tasks follow rule 3.
 
 ``ask`` (as a budget) always asks, in a terminal.
+
+A task with radiomic features takes two free tasks. Where one is left over,
+the server pays the next task with it and charges that task's features to the
+budget (``paid_costs``).
 """
 from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional, Sequence, TextIO
+from typing import Any, Dict, List, Optional, Sequence, TextIO, Tuple
 
 from . import messages
 from .errors import BudgetChoiceRequired, ConfigError, PermissionDenied, UnexpectedResponse
@@ -119,16 +123,33 @@ def options_from_budgets(budgets: Dict[str, Any]) -> List[Dict[str, Any]]:
     return out
 
 
-def free_cover(free: Dict[str, Any], count: int) -> int:
+def _free_left(free: Dict[str, Any]) -> int:
+    try:
+        return max(0, int(free.get("free_tasks_left") or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def free_cover(free: Dict[str, Any], count: int, each: int = 1) -> int:
     """How many of ``count`` tasks the free tasks pay for, from a ``free``
-    block (``period_active``, ``free_tasks_left``)."""
+    block (``period_active``, ``free_tasks_left``). ``each``: the free tasks
+    one takes (2 with radiomic features)."""
     if free.get("period_active"):
         return count
-    try:
-        left = int(free.get("free_tasks_left") or 0)
-    except (TypeError, ValueError):
-        left = 0
-    return max(0, min(count, left))
+    return min(count, _free_left(free) // each)
+
+
+def paid_costs(free: Dict[str, Any], costs: Sequence[float], *, each: int = 1,
+               radiomics: float = 0.0) -> Tuple[int, List[float]]:
+    """For tasks that cost ``costs``, in order: how many the free tasks pay
+    for, and what each of the others costs. ``each``: the free tasks one
+    takes; ``radiomics``: the part of its cost for radiomic features, all
+    that is left to pay of a task that gets a left-over free task."""
+    count = free_cover(free, len(costs), each)
+    paid = [float(c) for c in costs[count:]]
+    if paid and _free_left(free) > each * count:
+        paid[0] = float(radiomics)
+    return count, paid
 
 
 def covered(costs: Sequence[float], available: float) -> int:
@@ -164,10 +185,10 @@ class BudgetPlan:
 
 
 def plan(budgets: Dict[str, Any], *, requested: Optional[str], interactive: bool,
-         assume_yes: bool = False, count: Optional[int] = None) -> BudgetPlan:
+         assume_yes: bool = False, count: Optional[int] = None, each: int = 1) -> BudgetPlan:
     """Apply the module's rule to ``budgets`` (``GET /api/v1/budgets``) for a
     run of ``count`` tasks (None: not known yet, so no free coverage is
-    assumed). Raises ``BudgetChoiceRequired``, or
+    assumed) that take ``each`` free tasks. Raises ``BudgetChoiceRequired``, or
     ``PermissionDenied`` (``lab_not_allowed``) for a lab that is not
     one of the account's active labs, before anything is uploaded."""
     requested = parse_budget(requested)
@@ -176,7 +197,7 @@ def plan(budgets: Dict[str, Any], *, requested: Optional[str], interactive: bool
     if suggested not in {o["budget"] for o in options}:
         suggested = PERSONAL
     free = budgets.get("free") or {}
-    free_count = free_cover(free, count) if count is not None else 0
+    free_count = free_cover(free, count, each) if count is not None else 0
     base = {"suggested": suggested, "free_tasks_left": int(free.get("free_tasks_left") or 0),
             "free_period": bool(free.get("period_active")), "options": options,
             "requested": requested}

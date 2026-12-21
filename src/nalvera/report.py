@@ -49,7 +49,8 @@ TERMINAL, KERNEL, OTHER = "terminal", "kernel", "other"
 #: the call's one display while it runs and are gone when it ends.
 PROGRESS_KEYS: FrozenSet[str] = frozenset({
     "login.checking", "run.preparing", "run.prepared", "run.folder_nifti", "run.dicom_found",
-    "run.checking", "run.plan", "run.plan_free", "run.budget", "run.queued",
+    "run.checking", "run.plan", "run.plan_free", "run.plan_radiomics",
+    "run.plan_free_radiomics", "radiomics.plan", "radiomics.cap_wait", "run.budget", "run.queued",
     "run.already_queued", "run.recovered", "run.active_cap_wait", "run.retry_wait",
     "upload.progress", "upload.done", "upload.resume"})
 
@@ -61,7 +62,9 @@ SHOWN_BY_TABLE: Dict[str, FrozenSet[str]] = {
     "estimate": frozenset({"run.scan_failed", "run.duplicate_in_run", "run.already_done"}),
     "generate": frozenset({"generate.earlier"}),
     "wait": frozenset({"wait.summary", "wait.nothing"}),
-    "download": frozenset({"download.saved", "download.already_saved", "download.skipped"}),
+    "download": frozenset({"download.saved", "download.already_saved", "download.skipped",
+                           "download.radiomics_skipped"}),
+    "radiomics": frozenset({"radiomics.asked", "radiomics.already"}),
     "anonymize": frozenset({"run.scan_failed", "anonymized.copy", "anonymized.removed",
                             "anonymized.done"}),
 }
@@ -342,13 +345,14 @@ class NotebookReporter(Reporter):
     """The reporter of a Jupyter kernel, chosen by default there.
 
     * A call of the package (``run``, ``estimate_run``, ``generate``,
-      ``wait``, ``download``, ``save_anonymized``) shows its progress as one
-      display, redrawn in place through the notebook's own display
-      mechanism (plain text and an escaped HTML ``<pre>``; never a terminal
-      escape code). When the call returns, the progress is gone; what a
-      person must read stays (that nothing is removed from the image, a resampled
-      series, a scan left out and why...); a line whose fact the returned
-      table shows is left out. When the call raises, those lines stay too.
+      ``compute_radiomics``, ``wait``, ``download``, ``save_anonymized``)
+      shows its progress as one display, redrawn in place through the
+      notebook's own display mechanism (plain text and an escaped HTML
+      ``<pre>``; never a terminal escape code). When the call returns, the
+      progress is gone; what a person must read stays (that nothing is
+      removed from the image, a resampled series, a scan left out and
+      why...); a line whose fact the returned table shows is left out. When
+      the call raises, those lines stay too.
     * Outside a call (``login``), messages are plain lines on ``output``
       (default: the kernel's ``sys.stdout``, shown under the cell).
     * A question is asked with ``input``, a hidden one (the API key) with

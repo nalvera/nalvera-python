@@ -45,8 +45,8 @@ _closer_registered = False
 #: The ``Client`` methods offered as module functions. ``close`` is not one:
 #: ``logout`` closes the process's client.
 DELEGATED = ("me", "limits", "key_expiry", "encryption", "models", "budgets", "estimate",
-             "estimate_run", "run", "run_in_background", "generate", "wait", "download",
-             "tasks", "task", "cancel")
+             "estimate_run", "run", "run_in_background", "generate", "compute_radiomics", "wait",
+             "download", "tasks", "task", "cancel")
 #: Functions that work without a sign-in when there is none (they need no
 #: key), each with the signature and docstring of its ``Client`` method.
 OWN = ("scans", "save_anonymized")

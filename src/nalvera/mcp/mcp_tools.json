@@ -19,8 +19,10 @@
     "scope_missing": "This key lacks the permission named in required_scope. Create a key with that permission ticked on nalvera.ai under Settings → API.",
     "ip_not_allowed": "This key is not allowed from this network address. Create a key that allows it on nalvera.ai under Settings → API.",
     "lab_not_allowed": "This account cannot spend from that lab. The person chooses another budget; get_budgets lists them.",
+    "radiomics_unavailable": "Radiomic features are not available for this account.",
+    "radiomics_invalid": "Radiomic features are computed for CT and MRI segmentation tasks, as basic or full.",
     "not_found": "No such task on this account. Check the task id with list_tasks.",
-    "not_ready": "The task has not completed; state gives its state. Wait for it with wait_for_task.",
+    "not_ready": "The task, or the part asked for, is not ready; state gives its state. Wait for it with wait_for_task.",
     "not_cancellable": "The task has already finished, so it cannot be cancelled.",
     "insufficient_credits": "The chosen budget has too few credits, so nothing was charged. The person tops up on nalvera.ai or chooses another budget.",
     "no_free_tasks": "No free task is left, so nothing was queued or charged. The person chooses whether a paid budget pays for it.",
@@ -184,7 +186,8 @@
           "model": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9._-]+$", "description": "A model id from list_models."},
           "task": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9._-]+$", "description": "A task id of that model; the default task when left out."},
           "shape": {"type": "array", "items": {"type": "integer", "minimum": 1, "maximum": 100000}, "minItems": 2, "maxItems": 3, "description": "The scan's voxel grid, [X, Y, Z]."},
-          "params": {"type": "object", "maxProperties": 30, "description": "A generation's settings, as list_models describes them."}
+          "params": {"type": "object", "maxProperties": 30, "description": "A generation's settings, as list_models describes them."},
+          "radiomics": {"type": "string", "enum": ["basic", "full"], "description": "Adds the radiomic features of every structure of a CT or MRI segmentation task: basic (first-order, shape and texture) or full (these also on filtered images)."}
         },
         "additionalProperties": false
       },
@@ -196,12 +199,15 @@
         "required": ["credits", "budgets"],
         "properties": {
           "credits": {"type": "number"},
+          "task_credits": {"type": ["number", "null"]},
+          "radiomics_credits": {"type": ["number", "null"]},
           "free": {
             "type": "object",
             "properties": {
               "available": {"type": "boolean"},
               "source": {"type": ["string", "null"]},
-              "free_tasks_left": {"type": "integer"}
+              "free_tasks_left": {"type": "integer"},
+              "tasks_needed": {"type": ["integer", "null"]}
             },
             "additionalProperties": false
           },
@@ -282,7 +288,8 @@
               "output_kind": {"type": ["string", "null"]},
               "parts": {"type": ["array", "null"], "items": {"type": "string"}},
               "source": {"type": ["string", "null"]},
-              "cancel_requested": {"type": "boolean"}
+              "cancel_requested": {"type": "boolean"},
+              "radiomics": {"type": ["object", "null"], "properties": {"set": {"type": ["string", "null"]}, "state": {"type": "string"}, "computed_at": {"type": ["string", "null"]}, "outdated": {"type": "boolean"}, "credits": {"type": "number"}, "image": {"type": ["string", "null"]}, "error": {"type": ["string", "null"]}}, "additionalProperties": false}
             },
             "additionalProperties": false
           },
@@ -344,7 +351,8 @@
                 "output_kind": {"type": ["string", "null"]},
                 "parts": {"type": ["array", "null"], "items": {"type": "string"}},
                 "source": {"type": ["string", "null"]},
-                "cancel_requested": {"type": "boolean"}
+                "cancel_requested": {"type": "boolean"},
+                "radiomics": {"type": ["object", "null"], "properties": {"set": {"type": ["string", "null"]}, "state": {"type": "string"}, "computed_at": {"type": ["string", "null"]}, "outdated": {"type": "boolean"}, "credits": {"type": "number"}, "image": {"type": ["string", "null"]}, "error": {"type": ["string", "null"]}}, "additionalProperties": false}
               },
               "additionalProperties": false
             }
@@ -358,7 +366,7 @@
     {
       "name": "get_task",
       "title": "Get a task",
-      "description": "Returns one task: state, queue position, time waited, time running, error and whether a result is ready. Free. Needs a task id.",
+      "description": "Returns one task: state, queue position, time waited, time running, error, whether a result is ready, and its radiomic features when it has any (outdated: its mask was edited since). Free. Needs a task id.",
       "servers": ["local", "hosted"],
       "inputSchema": {
         "type": "object",
@@ -390,7 +398,8 @@
           "output_kind": {"type": ["string", "null"]},
           "parts": {"type": ["array", "null"], "items": {"type": "string"}},
           "source": {"type": ["string", "null"]},
-          "cancel_requested": {"type": "boolean"}
+          "cancel_requested": {"type": "boolean"},
+          "radiomics": {"type": ["object", "null"], "properties": {"set": {"type": ["string", "null"]}, "state": {"type": "string"}, "computed_at": {"type": ["string", "null"]}, "outdated": {"type": "boolean"}, "credits": {"type": "number"}, "image": {"type": ["string", "null"]}, "error": {"type": ["string", "null"]}}, "additionalProperties": false}
         },
         "additionalProperties": false
       },
@@ -399,7 +408,7 @@
     {
       "name": "wait_for_task",
       "title": "Wait for a task",
-      "description": "Waits until the task changes state or timeout_seconds pass (25 at most), then returns the task and whether it changed. Free. Needs a task id; a task that runs longer than 25 seconds takes repeated calls.",
+      "description": "Waits until the task or its radiomic features change state or timeout_seconds pass (25 at most), then returns the task and whether it changed. Free. Needs a task id; a task that runs longer than 25 seconds takes repeated calls.",
       "servers": ["local", "hosted"],
       "inputSchema": {
         "type": "object",
@@ -437,7 +446,8 @@
               "output_kind": {"type": ["string", "null"]},
               "parts": {"type": ["array", "null"], "items": {"type": "string"}},
               "source": {"type": ["string", "null"]},
-              "cancel_requested": {"type": "boolean"}
+              "cancel_requested": {"type": "boolean"},
+              "radiomics": {"type": ["object", "null"], "properties": {"set": {"type": ["string", "null"]}, "state": {"type": "string"}, "computed_at": {"type": ["string", "null"]}, "outdated": {"type": "boolean"}, "credits": {"type": "number"}, "image": {"type": ["string", "null"]}, "error": {"type": ["string", "null"]}}, "additionalProperties": false}
             },
             "additionalProperties": false
           },
@@ -483,7 +493,8 @@
           "output_kind": {"type": ["string", "null"]},
           "parts": {"type": ["array", "null"], "items": {"type": "string"}},
           "source": {"type": ["string", "null"]},
-          "cancel_requested": {"type": "boolean"}
+          "cancel_requested": {"type": "boolean"},
+          "radiomics": {"type": ["object", "null"], "properties": {"set": {"type": ["string", "null"]}, "state": {"type": "string"}, "computed_at": {"type": ["string", "null"]}, "outdated": {"type": "boolean"}, "credits": {"type": "number"}, "image": {"type": ["string", "null"]}, "error": {"type": ["string", "null"]}}, "additionalProperties": false}
         },
         "additionalProperties": false
       },
@@ -524,7 +535,7 @@
       "title": "Run a task on scans",
       "description": "Anonymizes scans on this computer, uploads them and queues one task per scan in the background, and returns a run_id for get_run. Spends credits from budget, free tasks first; above max_credits nothing is uploaded and the estimate comes back, and a scan already queued with the same model and task is not queued again. Needs paths inside an allowed folder; a DICOM folder with several series is listed first, each series with its cost.",
       "servers": ["local"],
-      "inputSchema": {"type": "object", "required": ["paths", "model", "budget", "max_credits"], "properties": {"paths": {"type": "array", "minItems": 1, "maxItems": 100, "items": {"type": "string", "minLength": 1, "maxLength": 4096}, "description": "Scan files (.nii, .nii.gz), folders of NIfTI files or DICOM folders, inside an allowed folder."}, "model": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9._-]+$", "description": "A model id from list_models."}, "task": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9._-]+$", "description": "A task id of that model; the default task when left out."}, "budget": {"type": "string", "pattern": "^(personal|free|lab:[1-9][0-9]{0,17})$", "description": "personal, free or lab:<id>, as get_budgets lists them. Free tasks pay first; free queues only the scans that free tasks pay for."}, "max_credits": {"type": "number", "minimum": 0, "maximum": 1000000, "description": "The most this run may charge, in credits. With 0 only free tasks can pay."}, "label": {"type": "string", "pattern": "^[A-Za-z0-9 ._-]{1,60}$", "description": "A name the platform shows for every scan of the run: 1 to 60 letters, digits, spaces, dots, dashes or underscores. It is sent to the platform, so it must not identify a patient."}, "text": {"type": "string", "minLength": 1, "maxLength": 4000, "description": "The free-text query a task needs when list_models marks it needs_text."}, "series": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"type": "string", "minLength": 1, "maxLength": 200}, "description": "The DICOM series to run, as series_to_confirm listed them; the other series are left out."}, "force": {"type": "boolean", "description": "Queue a scan again, and charge again, although the same model and task already ran on it. Default false."}}, "additionalProperties": false},
+      "inputSchema": {"type": "object", "required": ["paths", "model", "budget", "max_credits"], "properties": {"paths": {"type": "array", "minItems": 1, "maxItems": 100, "items": {"type": "string", "minLength": 1, "maxLength": 4096}, "description": "Scan files (.nii, .nii.gz), folders of NIfTI files or DICOM folders, inside an allowed folder."}, "model": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9._-]+$", "description": "A model id from list_models."}, "task": {"type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[A-Za-z0-9._-]+$", "description": "A task id of that model; the default task when left out."}, "budget": {"type": "string", "pattern": "^(personal|free|lab:[1-9][0-9]{0,17})$", "description": "personal, free or lab:<id>, as get_budgets lists them. Free tasks pay first; free queues only the scans that free tasks pay for."}, "max_credits": {"type": "number", "minimum": 0, "maximum": 1000000, "description": "The most this run may charge, in credits. With 0 only free tasks can pay."}, "label": {"type": "string", "pattern": "^[A-Za-z0-9 ._-]{1,60}$", "description": "A name the platform shows for every scan of the run: 1 to 60 letters, digits, spaces, dots, dashes or underscores. It is sent to the platform, so it must not identify a patient."}, "text": {"type": "string", "minLength": 1, "maxLength": 4000, "description": "The free-text query a task needs when list_models marks it needs_text."}, "radiomics": {"type": "string", "enum": ["basic", "full"], "description": "Also computes the radiomic features of every structure of a CT or MRI segmentation task: basic (first-order, shape and texture) or full (these also on filtered images). They add to the cost and take one more free task; download_result with part radiomics saves their table."}, "series": {"type": "array", "minItems": 1, "maxItems": 200, "items": {"type": "string", "minLength": 1, "maxLength": 200}, "description": "The DICOM series to run, as series_to_confirm listed them; the other series are left out."}, "force": {"type": "boolean", "description": "Queue a scan again, and charge again, although the same model and task already ran on it. Default false."}}, "additionalProperties": false},
       "outputSchema": {"type": "object", "required": ["run_id", "state", "scans", "charged_credits"], "properties": {"run_id": {"type": "string"}, "state": {"type": "string", "enum": ["preparing", "needs_confirmation", "over_max_credits", "waiting", "uploading", "done", "failed", "interrupted"]}, "reason": {"type": ["string", "null"]}, "hint": {"type": ["string", "null"]}, "error": {"type": ["object", "null"], "properties": {"code": {"type": "string"}, "message": {"type": "string"}, "detail": {"type": ["string", "null"]}}, "additionalProperties": false}, "estimate": {"type": ["object", "null"], "properties": {"scans": {"type": "integer"}, "credits": {"type": "number"}, "free_tasks": {"type": "integer"}, "paid_credits": {"type": "number"}, "budget": {"type": "string"}, "max_credits": {"type": "number"}}, "additionalProperties": false}, "series_to_confirm": {"type": ["array", "null"], "items": {"type": "object", "required": ["path", "series"], "properties": {"path": {"type": "string"}, "name": {"type": "string"}, "series": {"type": "string"}, "shape": {"type": "array", "items": {"type": "integer"}}, "credits": {"type": "number"}}, "additionalProperties": false}}, "scans": {"type": "array", "items": {"type": "object", "required": ["name", "state"], "properties": {"name": {"type": "string"}, "position": {"type": "integer"}, "code": {"type": ["string", "null"]}, "series": {"type": ["string", "null"]}, "state": {"type": "string", "enum": ["ready", "uploading", "queued", "skipped", "failed", "not_queued", "interrupted"]}, "percent_uploaded": {"type": ["integer", "null"]}, "task_id": {"type": ["string", "null"]}, "reason": {"type": ["string", "null"]}, "detail": {"type": ["string", "null"]}, "charged": {"type": ["object", "null"], "properties": {"source": {"type": "string"}, "lab_id": {"type": ["integer", "null"]}, "credits": {"type": "number"}}, "additionalProperties": false}}, "additionalProperties": false}}, "charged_credits": {"type": "number"}}, "additionalProperties": false},
       "annotations": {"readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false}
     },
@@ -554,7 +565,7 @@
         "required": ["task_id"],
         "properties": {
           "task_id": {"type": "string", "pattern": "^[A-Za-z0-9]{1,32}$", "description": "A task id from list_tasks."},
-          "part": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,40}$", "description": "One part of a result with several parts, as the task's parts list names it."},
+          "part": {"type": "string", "pattern": "^[A-Za-z0-9_-]{1,40}$", "description": "One part of a result with several parts, as the task's parts list names it; radiomics for the table of its radiomic features (CSV), radiomics-json for these with their settings."},
           "folder": {"type": "string", "minLength": 1, "maxLength": 4096, "description": "Where to save, inside an allowed folder. Default: the folder results inside the first allowed folder."}
         },
         "additionalProperties": false

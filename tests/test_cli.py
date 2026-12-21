@@ -18,7 +18,7 @@ from nalvera import cli, messages
 pytestmark = pytest.mark.usefixtures("cli_dialect")
 
 COMMANDS = ["login", "logout", "whoami", "limits", "models", "anonymize", "estimate", "run",
-            "generate", "status", "wait", "download", "cancel", "scans"]
+            "generate", "radiomics", "status", "wait", "download", "cancel", "scans"]
 
 
 @pytest.fixture
@@ -77,7 +77,8 @@ def test_python_dash_m_works(env):
 @pytest.mark.parametrize("argv", [["whoami"], ["limits"], ["models"], ["status"], ["wait"],
                                   ["download", "abc"], ["cancel", "abc"],
                                   ["run", "x.nii.gz", "--model", "m"],
-                                  ["generate", "--model", "m", "--task", "t"]])
+                                  ["generate", "--model", "m", "--task", "t"],
+                                  ["radiomics", "abc"]])
 def test_without_credentials_every_command_prints_the_steps(env, monkeypatch, argv):
     monkeypatch.delenv("NALVERA_API_KEY")
     monkeypatch.delenv("NALVERA_EMAIL")

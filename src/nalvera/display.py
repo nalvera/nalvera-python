@@ -171,6 +171,25 @@ def state_text(state: Optional[str], cancelling: bool = False) -> str:
     return messages.text(key) if messages.has(key) else printable(shown)
 
 
+def charge_text(charged: Optional[Dict[str, Any]]) -> str:
+    """What a submit charged, in words (``run.charge_*``)."""
+    charged = charged if isinstance(charged, dict) else {}
+    try:
+        credits = f"{float(charged.get('credits') or 0.0):.2f}"
+    except (TypeError, ValueError):
+        credits = "-"
+    source, features = charged.get("source"), charged.get("radiomics")
+    if source == "free" and isinstance(features, dict):
+        return messages.text("run.charge_free_radiomics") if features.get("source") == "free" \
+            else messages.text("run.charge_free_task", charge=charge_text(features))
+    if source == "free":
+        return messages.text("run.charge_free")
+    if source == "lab":
+        return messages.text("run.charge_lab", credits=credits,
+                             lab_id=printable(charged.get("lab_id")))
+    return messages.text("run.charge_personal", credits=credits)
+
+
 TASK_COLUMNS = ("task_id", "name", "model", "task", "state", "queue", "waited", "running")
 
 
@@ -182,12 +201,41 @@ def task_row(task: Any) -> List[Any]:
             duration(task.waited_seconds), duration(task.running_seconds)]
 
 
+def radiomics_state(task: Any) -> str:
+    """The state of a task's radiomic features: ``requested``, ``computing``,
+    ``done``, ``outdated`` (the mask was edited since), ``failed``, or
+    ``none`` when none were asked for."""
+    features = getattr(task, "radiomics", None)
+    if not isinstance(features, dict) or not features.get("state"):
+        return "none"
+    state = str(features["state"])
+    return "outdated" if state == "done" and features.get("outdated") else state
+
+
+def with_radiomics(tasks: Sequence[Any], columns: Sequence[str], rows: Rows
+                   ) -> Tuple[Sequence[str], Rows]:
+    """``rows`` (one per task) with a column for radiomic features when a
+    task has them: the set and its state."""
+    cells = [None if radiomics_state(t) == "none" else messages.text(
+        "table.radiomics_cell", set=printable(t.radiomics.get("set")),
+        state=state_text(radiomics_state(t))) for t in tasks]
+    if not any(cells):
+        return columns, rows
+    return tuple(columns) + ("radiomics",), [r + [c] for r, c in zip(rows, cells)]
+
+
 # ── The values the functions return ───────────────────────────────────────────
 class TaskList(_Table, list):
-    """Tasks (a list of ``nalvera.Task``), shown as a table."""
+    """Tasks (a list of ``nalvera.Task``), shown as a table; where a call
+    just charged some of them, with what each one charged."""
 
     def _table(self):
-        return TASK_COLUMNS, [task_row(t) for t in self], []
+        columns, rows = with_radiomics(self, TASK_COLUMNS, [task_row(t) for t in self])
+        if any(getattr(t, "charged_now", False) for t in self):
+            columns = (*columns, "charge")
+            rows = [row + [charge_text(t.charged) if t.charged_now else None]
+                    for row, t in zip(rows, self)]
+        return columns, rows, []
 
 
 class ModelList(_Table, list):

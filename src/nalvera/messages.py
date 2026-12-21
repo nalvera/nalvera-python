@@ -141,6 +141,16 @@ MESSAGES: Dict[str, str] = {
     "error.no_free_tasks":
         "No free task is left, so nothing was queued or charged. To pay with credits, try "
         "again with {%budget_personal} or {%budget_lab}.",
+    # no placeholders (budget "free" with radiomic features and one free task left)
+    "error.no_free_tasks_radiomics":
+        "A task with radiomic features takes two free tasks, and one is left. Nothing was "
+        "queued or charged. To pay with credits, try again with {%budget_personal} or "
+        "{%budget_lab}.",
+    # no placeholders (also for a platform from before radiomic features)
+    "error.radiomics_unavailable": "Radiomic features are not available for this account.",
+    # no placeholders
+    "error.radiomics_invalid":
+        "Radiomic features are computed for CT and MRI segmentation tasks, as basic or full.",
     # no placeholders
     "error.encryption_required":
         "Your account requires encrypted uploads, and this upload was not encrypted. Try "
@@ -208,6 +218,11 @@ MESSAGES: Dict[str, str] = {
         "This run would charge about {estimate} credits, more than the cap of {max_credits}. "
         "Nothing was uploaded. Raise the cap ({%max_credits} or NALVERA_MAX_CREDITS) or run "
         "fewer scans.",
+    # {estimate}: credits the radiomic features would charge; {max_credits}: the cap
+    "error.max_credits_radiomics":
+        "These radiomic features would charge {estimate} credits, more than the cap of "
+        "{max_credits}. Nothing was charged. Raise the cap ({%max_credits} or "
+        "NALVERA_MAX_CREDITS) or name fewer tasks.",
     # {count}: scans found; {credits}: their estimated cost
     "error.confirmation_required":
         "The DICOM folders hold {count} scans, one task each (estimated {credits} credits). "
@@ -443,8 +458,17 @@ MESSAGES: Dict[str, str] = {
     "run.recovered": "{name}: found task {task_id} from an earlier run that stopped.",
     # {count}: tasks in the run; {credits}: estimated credits before free tasks
     "run.plan": "Tasks: {count}. Estimated cost: {credits} credits.",
+    # {count}: tasks; {set}: basic or full; {credits}: estimated credits before free tasks;
+    # {radiomics}: the part of them for the radiomic features (also in an estimate)
+    "run.plan_radiomics":
+        "Tasks: {count}, with {set} radiomic features. Estimated cost: {credits} credits, "
+        "{radiomics} of them for the features.",
     # {free}: tasks paid by free tasks; {count}: tasks in the run
     "run.plan_free": "Free tasks pay for {free} of the {count} tasks.",
+    # {used}: free tasks the run uses; {credits}: what is left to pay (also in an estimate)
+    "run.plan_free_radiomics":
+        "Free tasks used: {used}, two for a task with radiomic features. Left to pay: {credits} "
+        "credits.",
     # {budget}: the chosen budget; {covers}: tasks it pays for; {paid}: tasks it has to pay
     "run.plan_covers":
         "The budget {budget} pays for {covers} of the {paid} paid tasks. The run stops when "
@@ -459,8 +483,8 @@ MESSAGES: Dict[str, str] = {
         "Upload and queue them?",
     # {name}: original name; {reason}: a run.left_out.* text
     "run.left_out": "{name}: not queued. {reason}",
-    # no placeholders
-    "run.left_out.no_free_tasks": "No free task was left for it.",
+    # no placeholders (a task with radiomic features takes two)
+    "run.left_out.no_free_tasks": "Too few free tasks were left for it.",
     # no placeholders
     "run.left_out.max_credits_exceeded": "It would pass the spending cap ({%max_credits}).",
     # {count}: tasks queued before the run stopped
@@ -472,6 +496,10 @@ MESSAGES: Dict[str, str] = {
         "running; follow them with {%follow}.",
     # no placeholders
     "run.charge_free": "free task",
+    # no placeholders
+    "run.charge_free_radiomics": "free, radiomic features included",
+    # {charge}: what the radiomic features cost, a run.charge_* text
+    "run.charge_free_task": "free task; radiomic features: {charge}",
     # {credits}: credits charged
     "run.charge_personal": "{credits} credits, personal",
     # {credits}: credits charged; {lab_id}: the lab's id
@@ -550,8 +578,11 @@ MESSAGES: Dict[str, str] = {
 
     # ── Waiting ───────────────────────────────────────────────────────────────
     # {name}: original name; {state}: wait.state.*; {position}: wait.position or "";
-    # {waited}, {running}: durations (time.*)
-    "wait.line": "{name}: {state}{position}, waited {waited}, running {running}",
+    # {radiomics}: wait.radiomics or ""; {waited}, {running}: durations (time.*)
+    "wait.line":
+        "{name}: {state}{position}{radiomics}, waited {waited}, running {running}",
+    # {state}: wait.state.* of a completed task's radiomic features
+    "wait.radiomics": ", radiomic features {state}",
     # {position}: place in the queue
     "wait.position": ", queue position {position}",
     # no placeholders
@@ -562,6 +593,12 @@ MESSAGES: Dict[str, str] = {
     "wait.state.failed": "failed",
     "wait.state.cancelled": "cancelled",
     "wait.state.cancelling": "cancelling",
+    # no placeholders: the states only radiomic features have
+    "wait.state.requested": "waiting",
+    "wait.state.computing": "computing",
+    "wait.state.done": "ready",
+    "wait.state.outdated": "outdated after an edit",
+    "wait.state.none": "none asked for",
     # {items}: the wait.summary.* counts that are not zero, joined by list.separator
     "wait.summary": "{items}.",
     # {count}: tasks in each state
@@ -570,6 +607,13 @@ MESSAGES: Dict[str, str] = {
     "wait.summary.cancelled": "{count} cancelled",
     # {name}: original name; {error}: the platform's error text
     "wait.failed_detail": "{name}: {error}",
+    # {name}: original name; {error}: the platform's reason
+    "wait.radiomics_failed":
+        "{name}: radiomic features failed ({error}). Nothing is charged for them.",
+    # {count}: tasks whose radiomic features are not ready; {ids}: their ids, joined by spaces
+    "wait.radiomics_pending":
+        "Radiomic features still being computed: {count}. {%download_radiomics} saves them "
+        "later.",
     # no placeholders
     "wait.interrupted": "Stopped waiting. The tasks keep running; {%wait} picks them up again.",
     # {count}: tasks not finished when wait raised; {ids}: their ids, joined by list.separator
@@ -591,6 +635,8 @@ MESSAGES: Dict[str, str] = {
     "download.renamed": "{existing} already exists. Saved as {path}",
     # {name}: original name or task name; {state}: wait.state.*
     "download.skipped": "{name}: no result to download ({state})",
+    # {name}: original name or task name; {state}: wait.state.* of its radiomic features
+    "download.radiomics_skipped": "{name}: no radiomic features to download ({state})",
     # {path}: the mapping file
     "download.not_recorded": "The result was saved. Recording it in {path} failed.",
     # {path}: the mapping file (nalvera download with no task id)
@@ -598,6 +644,33 @@ MESSAGES: Dict[str, str] = {
     # {count}: tasks of the local record still waiting or running
     "download.still_running":
         "Tasks still waiting or running: {count}. {%download} saves their results later.",
+
+    # ── Radiomic features of finished tasks ───────────────────────────────────
+    # {count}: tasks; {set}: basic or full; {credits}: what they cost before free tasks
+    "radiomics.plan": "Tasks: {count}. Their {set} radiomic features cost {credits} credits.",
+    # {name}: original name; {set}: basic or full; {charge}: a run.charge_* text
+    "radiomics.asked": "{name}: {set} radiomic features asked for ({charge}).",
+    # {name}: original name; {set}: basic or full; {state}: wait.state.* of the features
+    "radiomics.already":
+        "{name}: {set} radiomic features were asked for earlier ({state}). Nothing is charged "
+        "again.",
+    # {name}: original name; {state}: wait.state.* of the task
+    "radiomics.not_completed": "{name}: radiomic features need a completed task ({state}).",
+    # {name}: original name; {task_id}: task id; {set}: basic or full
+    "radiomics.none":
+        "{name}: task {task_id} has no {set} radiomic features. {%compute_radiomics} computes "
+        "them.",
+    # {name}: original name; {task_id}: task id; {set}: basic or full
+    "radiomics.outdated":
+        "{name}: the mask was edited after its radiomic features were computed. "
+        "{%compute_radiomics} computes them again.",
+    # {count}: tasks whose features a call asked for before it raised
+    "radiomics.stopped":
+        "Radiomic features asked for before the stop: {count}. They are still computed.",
+    # {limit}: the most calculations that may wait at once; {seconds}: wait before the next try
+    "radiomics.cap_wait":
+        "{limit} calculations of radiomic features are waiting. The next one is asked for when "
+        "one finishes (next try in {seconds} s).",
 
     # ── estimate ──────────────────────────────────────────────────────────────
     # {name}: original name; {credits}: its cost; {shape}: its voxel grid
@@ -784,7 +857,9 @@ MESSAGES: Dict[str, str] = {
     # {status}: the number; {meaning}: a help.exit.* text
     "help.exit_line": "  {status:<4} {meaning}",
     "help.exit.0": "all done",
-    "help.exit.1": "some scans failed or were rejected, or a task did not complete",
+    "help.exit.1":
+        "some scans failed or were rejected, or a task or its radiomic features did not "
+        "complete",
     "help.exit.2": "wrong usage: an option, a path or a setting is not valid",
     "help.exit.3":
         "sign-in or permission: no key, a key refused, expired or revoked, a permission the "
@@ -825,6 +900,11 @@ MESSAGES: Dict[str, str] = {
         "Label that Nalvera.AI shows for the scans in place of the scan code. 1 to 60 "
         "letters, digits, spaces, dots, dashes or underscores.",
     "help.run.text": "Free-text query for tasks that need one.",
+    "help.run.radiomics":
+        "Also compute the radiomic features of every structure of a CT or MRI segmentation "
+        "task, and save their table beside the result: basic (first-order, shape and "
+        "texture) or full (these also on filtered images). They add to the cost and take one "
+        "more free task.",
     "help.run.budget":
         "Budget that pays beyond the free tasks: personal, lab:ID, free (free tasks only, "
         "nothing charged) or ask. Default: NALVERA_BUDGET, else free tasks first, then "
@@ -888,6 +968,8 @@ MESSAGES: Dict[str, str] = {
         "Several paths may be given.",
     "help.estimate.model": "Model to price, for example totalsegmentator_ct. See nalvera models.",
     "help.estimate.task": "Task of the model. Without it the model's default task is priced.",
+    "help.estimate.radiomics":
+        "Price the radiomic features of every structure too: basic or full.",
     "help.estimate.force":
         "Price scans that are already queued, running or done with this model and task too.",
     "help.anonymize.paths":
@@ -896,6 +978,25 @@ MESSAGES: Dict[str, str] = {
     "help.generate.estimate":
         "Show what the generation would cost from each budget, and whether a free task pays "
         "for it. Nothing is queued; no budget is needed.",
+    "help.radiomics":
+        "Compute the radiomic features of completed CT or MRI segmentation tasks, wait and "
+        "save their tables.",
+    "help.radiomics.ids": "Task IDs of completed tasks. nalvera status --all lists them.",
+    "help.radiomics.set":
+        "Features to compute: basic (first-order, shape and texture features of every "
+        "structure) or full (these also on filtered images). Default: basic.",
+    "help.radiomics.budget":
+        "Budget that pays beyond the free tasks: personal, lab:ID, free (free tasks only, "
+        "nothing charged) or ask. Default: NALVERA_BUDGET, else a free task first, then "
+        "personal without a lab, or a question with a lab.",
+    "help.radiomics.max_credits":
+        "Spending cap in credits: features that would cost more are not asked for. Default: "
+        "NALVERA_MAX_CREDITS, else no cap.",
+    "help.radiomics.yes": "Use the suggested budget without asking.",
+    "help.radiomics.no_wait":
+        "Ask for the features and return at once. Save them later with nalvera download ID "
+        "--part radiomics.",
+    "help.radiomics.out": "Folder for the tables. Default: results.",
     "help.status": "Show the state of tasks: queue position, time waited and time running.",
     "help.status.ids": "Task IDs to show. Without IDs, all tasks waiting or running.",
     "help.status.watch": "Keep updating until the tasks finish.",
@@ -912,7 +1013,8 @@ MESSAGES: Dict[str, str] = {
         "(nalvera scans) whose result is not saved yet.",
     "help.download.out": "Folder for the result files. Default: results.",
     "help.download.part":
-        "One file of a result that has several files, such as image or mask.",
+        "One file of a result that has several files, such as image or mask; radiomics for the "
+        "table of radiomic features (CSV), or radiomics-json for these with their settings.",
     "help.cancel": "Cancel waiting or running tasks.",
     "help.cancel.ids": "Task IDs to cancel.",
     "help.scans":
@@ -966,6 +1068,10 @@ MESSAGES: Dict[str, str] = {
     "mcp.scan_position": "scan {position}",
     # no placeholders (estimate_cost was given a path together with shape or params)
     "mcp.path_alone": "path: give one of path, shape and params",
+    # {task_id}: task id; {set}: basic or full (none, the other set, or an edited mask)
+    "mcp.no_radiomics":
+        "Task {task_id} has no {set} radiomic features of its current mask. "
+        "{%compute_radiomics} computes them.",
     # {name}: original name; {corrections}: corrected.* texts, joined
     "run.dicom_corrected":
         "{name}: the converter resampled this series to correct {corrections}. Its voxel "
@@ -1008,6 +1114,9 @@ MESSAGES: Dict[str, str] = {
     "table.scan": "scan",
     "table.note": "note",
     "table.charge": "charged",
+    "table.radiomics": "radiomic features",
+    # {set}: basic or full; {state}: wait.state.*
+    "table.radiomics_cell": "{set}, {state}",
     "table.file": "file",
     "table.copy": "anonymized copy",
     "table.shape": "voxel grid",
@@ -1121,6 +1230,10 @@ FRAGMENTS: Dict[str, Tuple[str, str]] = {
                  "nalvera generate --model {model}"),
     "generate_any": ("nalvera.generate()", "nalvera generate"),
     "generate_params": ("params= of nalvera.generate()", "nalvera generate --param name=value"),
+    "compute_radiomics": ('nalvera.compute_radiomics("{task_id}", radiomics="{set}")',
+                          "nalvera radiomics {task_id} --set {set}"),
+    "download_radiomics": ('nalvera.download(tasks, part="radiomics")',
+                           "nalvera download {ids} --part radiomics"),
     "budget": ("budget=", "--budget"),
     "budget_personal": ('budget="personal"', "--budget personal"),
     "budget_lab": ('budget="lab:<id>"', "--budget lab:<id>"),

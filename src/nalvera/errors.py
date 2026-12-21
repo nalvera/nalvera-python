@@ -348,6 +348,8 @@ _CLASS_BY_CODE: Dict[str, Type[NalveraError]] = {
     "scope_missing": PermissionDenied,
     "ip_not_allowed": PermissionDenied,
     "lab_not_allowed": PermissionDenied,
+    "radiomics_unavailable": PermissionDenied,
+    "radiomics_invalid": InvalidRequest,
     "not_found": NotFound,
     "not_ready": NotReady,
     "not_cancellable": NotCancellable,

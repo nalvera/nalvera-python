@@ -501,6 +501,7 @@ class FakeNalvera:
         self.radiomics: Optional[str] = "on"
         self.radiomics_script = ["requested", "computing", "done"]
         self.max_radiomics = 200
+        self.calculations = 0                     # each gets a time of its own
         self.complete_mode = "inline"                 # or "service": 202 uploaded, then polls
         self.script = list(DEFAULT_SCRIPT)
         self.result_bytes = GZIP_MAGIC + b"segmentation" * 100
@@ -607,9 +608,10 @@ class FakeNalvera:
         """The radiomic features of a task made with ``add_task(radiomics=)``: the
         set, their states along the GETs (default: done), and `credits`,
         `outdated` or `error`."""
+        self.calculations += 1
         return {"set": set_, "script": list(script or ("done",)), "step": 0,
                 "credits": RADIOMICS_CREDITS, "outdated": False, "error": None, "key": None,
-                **fields}
+                "computed_at": f"2026-12-21T10:{self.calculations:02d}:00+00:00", **fields}
 
     # ── state ─────────────────────────────────────────────────────────────────
     def _models_answer(self) -> Dict[str, Any]:
@@ -689,6 +691,7 @@ class FakeNalvera:
         lost = self._state(record) in ("failed", "cancelled")
         return {"state": state, "set": block["set"], "image": RADIOMICS_IMAGE,
                 "outdated": state == "done" and block["outdated"],
+                "computed_at": block["computed_at"] if state == "done" else None,
                 "error": None if state != "failed" else "The task did not complete." if lost
                 else block["error"] or "The calculation stopped.",
                 "credits": 0.0 if state == "failed" else block["credits"]}
@@ -813,7 +816,8 @@ class _Handler(BaseHTTPRequestHandler):
         body = self.rfile.read(length) if length else b""
         with fake.lock:
             fake.requests.append({"method": method, "path": path, "query": parts.query,
-                                  "headers": dict(self.headers.items()), "body_length": len(body)})
+                                  "headers": dict(self.headers.items()), "body_length": len(body),
+                                  "json": self._json(body) if method == "POST" else None})
             fault = next((f for f in fake.faults if f.method == method and f.path in path
                           and f.times > 0), None)
             if fault is not None and fault.skip > 0:

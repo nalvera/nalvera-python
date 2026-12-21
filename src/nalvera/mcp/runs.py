@@ -37,6 +37,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from .. import budget as budget_mod
 from .. import client as client_mod
+from .. import messages
 from ..errors import ConfigError, CreditCapExceeded, NalveraError
 from ..report import Event, Reporter
 
@@ -176,7 +177,8 @@ class Run:
         """Every scan is priced: the estimate the answer shows."""
         ready = [e for e in job.entries if e.ready]
         costs = [float(e.credits or 0.0) for e in ready]
-        free = budget_mod.free_cover(client_mod._free_state({}, job.estimate), len(ready))
+        free = budget_mod.free_cover(client_mod._free_state({}, job.estimate), len(ready),
+                                     job.each)
         budget = self.request["budget"]
         with self._lock:
             self.estimate = {
@@ -206,7 +208,8 @@ class Run:
                     return
             client.run(self.paths, request["model"], request.get("task"),
                        budget=request["budget"], label=request.get("label"),
-                       text=request.get("text"), yes=True, encrypt=None,
+                       text=request.get("text"), radiomics=request.get("radiomics"),
+                       yes=True, encrypt=None,
                        max_credits=float(request["max_credits"]),
                        force=bool(request.get("force")))
             self._end("done")
@@ -234,6 +237,7 @@ class Run:
         try:
             found = client.estimate_run(self.paths, self.request["model"],
                                         self.request.get("task"),
+                                        radiomics=self.request.get("radiomics"),
                                         force=bool(self.request.get("force")))
         finally:
             self._surveying = False
@@ -245,6 +249,9 @@ class Run:
         if not any(n > 1 for n in per_folder.values()):
             return False
         budget = self.request["budget"]
+        # What the cap is held against (Client._pay): the whole cost of each
+        # scan that free tasks do not pay for.
+        paid = sum(s.credits for s in found.scans[found.free_count:])
         listed = []
         for s in found.scans:
             if s.series is None:
@@ -259,7 +266,7 @@ class Run:
             self.estimate = {
                 "scans": len(found.scans), "credits": _round(found.credits),
                 "free_tasks": int(found.free_count),
-                "paid_credits": 0.0 if budget == budget_mod.FREE else _round(found.paid_credits),
+                "paid_credits": 0.0 if budget == budget_mod.FREE else _round(paid),
                 "budget": budget, "max_credits": float(self.request["max_credits"])}
             self.scans = [self._skipped_view(s, n) for n, s in enumerate(found.skipped, 1)] + \
                 [self._failure_view(f, n) for n, f in enumerate(found.failed,
@@ -319,7 +326,8 @@ class Run:
                         detail=self._detail(entry.failure))
         elif entry.skipped is not None:
             view.update(state="skipped", reason=entry.skipped.reason,
-                        task_id=entry.skipped.task_id)
+                        task_id=entry.skipped.task_id,
+                        detail=self._missing_features(entry.earlier))
         elif entry.not_queued is not None:
             view.update(state="not_queued", reason=entry.not_queued.code)
         elif entry.task is not None:
@@ -332,6 +340,14 @@ class Run:
         elif entry.upload_path or entry.upload_id:
             view.update(state="uploading", percent_uploaded=self.progress.get(entry.name) or 0)
         return view
+
+    def _missing_features(self, earlier: Any) -> Optional[str]:
+        """How to get the radiomic features this run asks for, when the
+        scan's earlier task does not have them."""
+        wanted = self.request.get("radiomics")
+        if wanted is None or earlier is None or client_mod._has_radiomics(earlier, wanted):
+            return None
+        return messages.text("mcp.no_radiomics", task_id=earlier.id, set=wanted)
 
     def _skipped_view(self, skipped: Any, position: int) -> Dict[str, Any]:
         return {"name": self._name(skipped.original_name, None, position),
@@ -461,7 +477,6 @@ class RunManager:
 
     def texts_position(self, position: int) -> str:
         """The name of a scan known by its position only (no code yet)."""
-        from .. import messages
         return messages.text("mcp.scan_position", position=position)
 
     def start(self, request: Dict[str, Any], paths: List[str],
@@ -568,6 +583,9 @@ def _alive(pid: Any) -> bool:
 def _charged(raw: Any) -> Optional[Dict[str, Any]]:
     if not isinstance(raw, dict):
         return None
+    features = raw.get("radiomics")
+    if raw.get("source") == "free" and isinstance(features, dict):
+        raw = {**features, "credits": raw.get("credits")}       # who paid the credits
     lab = raw.get("lab_id")
     return {"source": str(raw.get("source") or ""),
             "lab_id": int(lab) if isinstance(lab, int) and not isinstance(lab, bool) else None,

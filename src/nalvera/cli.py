@@ -4,7 +4,8 @@ Exit statuses (also in ``nalvera --help`` and ``messages.py``, keys
 ``help.exit.*``):
 
 0    all done
-1    some scans failed or were rejected, or a task did not complete
+1    some scans failed or were rejected, or a task or its radiomic features
+     did not complete
 2    wrong usage: an option, a path or a setting is not valid
 3    sign-in or permission: no key, a key refused, expired or revoked, a
      permission the key lacks, API access off, a package too old
@@ -34,6 +35,7 @@ from . import _session, auth, display, messages, settings
 from . import generation as generate_mod
 from ._version import __version__
 from .client import (
+    RADIOMICS_SETS,
     Client,
     RunResult,
     Task,
@@ -101,6 +103,7 @@ COMMAND_FUNCTIONS: Dict[str, Sequence[str]] = OrderedDict([
     ("models", ("models",)), ("anonymize", ("save_anonymized",)),
     ("estimate", ("estimate_run",)), ("run", ("run", "wait", "download")),
     ("generate", ("generate", "estimate", "wait", "download")),
+    ("radiomics", ("compute_radiomics", "wait", "download")),
     ("status", ("tasks", "task", "wait")), ("wait", ("wait",)), ("download", ("download",)),
     ("cancel", ("cancel",)), ("scans", ("scans",)), ("mcp", ("nalvera.mcp",)),
 ])
@@ -134,6 +137,7 @@ class _Context:
         self.reporter = StreamReporter(output=stdout, input=stdin, errors=stderr)
         self.secret_input = secret_input
         self.interrupted_key = "cli.interrupted"
+        self.stopped_key = "run.stopped_queued"
         self.print_ids_to: Optional[TextIO] = None
 
     def say(self, key: str, /, **fields: Any) -> None:
@@ -195,6 +199,11 @@ def _add_spending(sub: argparse.ArgumentParser, command: str) -> None:
     sub.add_argument("--max-credits", metavar="N", type=_credits_arg, default=None,
                      help=_h(f"help.{command}.max_credits"))
     sub.add_argument("--yes", action="store_true", help=_h(f"help.{command}.yes"))
+
+
+def _add_radiomics(sub: argparse.ArgumentParser, command: str) -> None:
+    sub.add_argument("--radiomics", choices=RADIOMICS_SETS, default=None,
+                     help=_h(f"help.{command}.radiomics"))
 
 
 def _add_ids(sub: argparse.ArgumentParser, command: str) -> None:
@@ -260,6 +269,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("paths", nargs="+", metavar="PATH", help=_h("help.estimate.paths"))
     sub.add_argument("--model", required=True, metavar="M", help=_h("help.estimate.model"))
     sub.add_argument("--task", metavar="T", help=_h("help.estimate.task"))
+    _add_radiomics(sub, "estimate")
     sub.add_argument("--force", action="store_true", help=_h("help.estimate.force"))
 
     sub = command("run", "help.run", cmd_run)
@@ -268,6 +278,7 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--task", metavar="T", help=_h("help.run.task"))
     sub.add_argument("--label", metavar="L", help=_h("help.run.label"))
     sub.add_argument("--text", metavar="TEXT", help=_h("help.run.text"))
+    _add_radiomics(sub, "run")
     _add_spending(sub, "run")
     _add_encrypt(sub)
     sub.add_argument("--force", action="store_true", help=_h("help.run.force"))
@@ -287,6 +298,14 @@ def build_parser() -> argparse.ArgumentParser:
     sub.add_argument("--no-wait", action="store_true", help=_h("help.generate.no_wait"))
     _add_ids(sub, "generate")
     sub.add_argument("--out", metavar="DIR", default="results", help=_h("help.generate.out"))
+
+    sub = command("radiomics", "help.radiomics", cmd_radiomics)
+    sub.add_argument("ids", nargs="+", metavar="TASK_ID", help=_h("help.radiomics.ids"))
+    sub.add_argument("--set", choices=RADIOMICS_SETS, default=RADIOMICS_SETS[0],
+                     help=_h("help.radiomics.set"))
+    _add_spending(sub, "radiomics")
+    sub.add_argument("--no-wait", action="store_true", help=_h("help.radiomics.no_wait"))
+    sub.add_argument("--out", metavar="DIR", default="results", help=_h("help.radiomics.out"))
 
     sub = command("status", "help.status", cmd_status)
     sub.add_argument("ids", nargs="*", metavar="TASK_ID", help=_h("help.status.ids"))
@@ -405,7 +424,7 @@ def _main(argv: Optional[Sequence[str]], *, stdin: Optional[TextIO], stdout: Opt
             ctx.error(str(error))
             queued = getattr(error, "tasks", None)
             if queued:
-                ctx.say("run.stopped_queued", count=len(queued))
+                ctx.say(ctx.stopped_key, count=len(queued))
                 ctx.say("run.no_wait_hint", ids=" ".join(t.id for t in queued))
                 ctx.print_ids(queued)       # they run and cost credits: a script keeps them
             return exit_status(error)
@@ -547,14 +566,12 @@ def cmd_estimate(args: argparse.Namespace, ctx: _Context) -> int:
     """``nalvera estimate``: what a run would cost, without uploading."""
     with ctx.client() as client:
         found = client.estimate_run(args.paths, model=args.model, task=args.task,
-                                    force=args.force)
+                                    radiomics=args.radiomics, force=args.force)
     for scan in found.scans:
         ctx.say("estimate.scan", name=scan.original_name, credits=f"{scan.credits:.2f}",
                 shape=" x ".join(str(n) for n in scan.shape))
-    if len(found.scans) > 1:                  # one scan: its line says what it costs
-        ctx.say("estimate.total", count=len(found.scans), credits=f"{found.credits:.2f}")
-    if found.free_count:
-        ctx.say("estimate.free", free=found.free_count, paid=f"{found.paid_credits:.2f}")
+    for key, fields in found._cost_lines():
+        ctx.say(key, **fields)
     for option in found.budgets:
         mark = messages.text("budget.mark_suggested") if option.get("budget") == found.suggested \
             else ""
@@ -565,14 +582,16 @@ def cmd_estimate(args: argparse.Namespace, ctx: _Context) -> int:
 
 def cmd_run(args: argparse.Namespace, ctx: _Context) -> int:
     """``nalvera run``: anonymize, upload and queue, then (unless
-    ``--no-wait``) wait and download the results to ``--out``."""
+    ``--no-wait``) wait and download the results, with the tables of their
+    ``--radiomics``, to ``--out``."""
     ctx.interrupted_key = "run.interrupted"
     if not args.no_wait:
         check_output_folder(args.out)
     with ctx.client() as client:
         tasks = client.run(args.paths, model=args.model, task=args.task, budget=args.budget,
-                           label=args.label, text=args.text, yes=args.yes, encrypt=args.encrypt,
-                           max_credits=args.max_credits, force=args.force)
+                           label=args.label, text=args.text, radiomics=args.radiomics,
+                           yes=args.yes, encrypt=args.encrypt, max_credits=args.max_credits,
+                           force=args.force)
         status = _run_status(tasks)
         ctx.print_ids(tasks)
         if args.no_wait or not tasks:
@@ -581,10 +600,20 @@ def cmd_run(args: argparse.Namespace, ctx: _Context) -> int:
             return status
         ctx.interrupted_key = "wait.interrupted"
         done = client.wait(tasks)
-        saved = client.download(done, out=args.out)
+        missing = len(client.download(done, out=args.out).skipped)
+        if args.radiomics:
+            missing += len(done) - _save_radiomics(client, done, args.radiomics, args.out)
     if status != EXIT_OK:
         return status
-    return EXIT_FAILED if saved.skipped else EXIT_OK
+    return EXIT_FAILED if missing else EXIT_OK
+
+
+def _save_radiomics(client: Client, tasks: Sequence[Task], wanted: str, out: str) -> int:
+    """Save the table of each task whose features ``wanted`` are ready and
+    return how many there were. Earlier lines said why the others are not."""
+    ready = [t for t in tasks if display.radiomics_state(t) == "done"
+             and (t.radiomics or {}).get("set") in (wanted, "full")]
+    return len(client.download(ready, out=out, part="radiomics")) if ready else 0
 
 
 def _run_status(result: RunResult) -> int:
@@ -636,6 +665,25 @@ def _estimate_generation(args: argparse.Namespace, params: Dict[str, Any],
         ctx.say("estimate.budget", budget=option.get("budget"), name=option.get("name"),
                 available=_credits(option.get("available_credits")), mark=mark)
     return EXIT_OK
+
+
+def cmd_radiomics(args: argparse.Namespace, ctx: _Context) -> int:
+    """``nalvera radiomics``: ask for the radiomic features of completed
+    tasks, then (unless ``--no-wait``) wait and save their tables to
+    ``--out``."""
+    ctx.stopped_key = "radiomics.stopped"
+    if not args.no_wait:
+        check_output_folder(args.out)
+    with ctx.client() as client:
+        tasks = client.compute_radiomics(args.ids, args.set, budget=args.budget, yes=args.yes,
+                                         max_credits=args.max_credits)
+        completed = [t for t in tasks if t.state == "completed"]
+        if args.no_wait:
+            client._say_radiomics_pending(completed)
+            return EXIT_OK if len(completed) == len(tasks) else EXIT_FAILED
+        ctx.interrupted_key = "wait.interrupted"
+        saved = _save_radiomics(client, client.wait(completed), args.set, args.out)
+    return EXIT_OK if saved == len(tasks) else EXIT_FAILED
 
 
 def cmd_status(args: argparse.Namespace, ctx: _Context) -> int:

@@ -153,6 +153,16 @@ def _integer(value: Any) -> Optional[int]:
         return None
 
 
+def radiomics_out(raw: Any) -> Optional[Dict[str, Any]]:
+    """The radiomic features of a task; None when it has none."""
+    if not isinstance(raw, dict):
+        return None
+    return {"set": _text(raw.get("set")), "state": str(raw.get("state") or "unknown"),
+            "computed_at": _text(raw.get("computed_at")), "outdated": bool(raw.get("outdated")),
+            "credits": _number(raw.get("credits")) or 0.0, "image": _text(raw.get("image")),
+            "error": _text(raw.get("error"))}
+
+
 def task_out(raw: Dict[str, Any]) -> Dict[str, Any]:
     """The platform's task object with exactly the fields the output schema
     names: a field a newer platform adds is not passed on unannounced."""
@@ -177,7 +187,22 @@ def task_out(raw: Dict[str, Any]) -> Dict[str, Any]:
         "parts": [str(p) for p in parts] if isinstance(parts, list) else None,
         "source": _text(raw.get("source")),
         "cancel_requested": bool(raw.get("cancel_requested")),
+        "radiomics": radiomics_out(raw.get("radiomics")),
     }
+
+
+def _settled(task: Dict[str, Any]) -> bool:
+    """Whether nothing of the task is still to come, its radiomic features
+    included."""
+    features = task["radiomics"] or {}
+    return task["state"] in FINAL_STATES and not (
+        task["state"] == "completed" and features.get("state") in ("requested", "computing"))
+
+
+def _progress(task: Dict[str, Any]) -> Tuple[Any, ...]:
+    """What a wait watches for a change."""
+    return (task["state"], task["cancel_requested"], task["output_ready"],
+            (task["radiomics"] or {}).get("state"))
 
 
 def models_out(listed: Sequence[Dict[str, Any]], only: Optional[str]) -> Dict[str, Any]:
@@ -237,8 +262,11 @@ def estimate_out(raw: Dict[str, Any]) -> Dict[str, Any]:
     free = raw.get("free") or {}
     return {
         "credits": _number(raw.get("credits")) or 0.0,
+        "task_credits": _number(raw.get("task_credits")),
+        "radiomics_credits": _number(raw.get("radiomics_credits")),
         "free": {"available": bool(free.get("available")), "source": _text(free.get("source")),
-                 "free_tasks_left": _integer(free.get("free_tasks_left")) or 0},
+                 "free_tasks_left": _integer(free.get("free_tasks_left")) or 0,
+                 "tasks_needed": _integer(free.get("tasks_needed"))},
         "budgets": [{"budget": str(b.get("budget") or ""), "name": _text(b.get("name")),
                      "available_credits": _number(b.get("available_credits")),
                      "sufficient": bool(b.get("sufficient"))}
@@ -550,7 +578,7 @@ class LocalTools:
                 raise ToolFailure("invalid_arguments", messages.text("mcp.path_alone"))
             return self._estimate_path(args)
         raw = self.client().estimate(args["model"], args.get("task"), shape=args.get("shape"),
-                                     params=args.get("params"))
+                                     params=args.get("params"), radiomics=args.get("radiomics"))
         return estimate_out(raw)
 
     def _estimate_path(self, args: Dict[str, Any]) -> Dict[str, Any]:
@@ -585,19 +613,20 @@ class LocalTools:
             raise ToolFailure("local_error", _anonymize_text(errors[0] if errors
                                                               else "not_a_scan"))
         client = self.client()
-        prices: Dict[Tuple[int, ...], float] = {}
-        last: Dict[str, Any] = {}
+        prices: Dict[Tuple[int, ...], Dict[str, Any]] = {}
+        out: Dict[str, Any] = {}
         for shape in shapes:
             if shape not in prices:
-                last = client.estimate(args["model"], args.get("task"), shape=shape)
-                prices[shape] = _number(last.get("credits")) or 0.0
-        total = round(sum(prices[s] for s in shapes), 2)
-        out = estimate_out(last)
-        out["credits"] = total
-        for option in out["budgets"]:
-            available = option["available_credits"]
-            option["sufficient"] = available is not None and available + 1e-9 >= total
-        return out
+                out = prices[shape] = estimate_out(client.estimate(
+                    args["model"], args.get("task"), shape=shape,
+                    radiomics=args.get("radiomics")))
+        totals = {name: round(sum(prices[s][name] for s in shapes), 2)
+                  for name in ("credits", "task_credits", "radiomics_credits")
+                  if out[name] is not None}
+        budgets = [{**option, "sufficient": option["available_credits"] is not None
+                    and option["available_credits"] + 1e-9 >= totals["credits"]}
+                   for option in out["budgets"]]
+        return {**out, **totals, "budgets": budgets}
 
     def _generate(self, args: Dict[str, Any]) -> Dict[str, Any]:
         """Estimate, then queue. Never charges more than ``max_credits``:
@@ -670,7 +699,8 @@ class LocalTools:
 
     def _wait_for_task(self, args: Dict[str, Any]) -> Dict[str, Any]:
         """Poll no faster than the key's floor; return on a change of state
-        (or of cancel_requested / output_ready), or when the wait is over."""
+        (or of cancel_requested, output_ready or the radiomic features), or
+        when the wait is over."""
         started = time.monotonic()
         limit = min(float(args.get("timeout_seconds", self.max_wait)), self.max_wait)
         since = args.get("since_state")
@@ -683,13 +713,13 @@ class LocalTools:
 
         if since is not None and task["state"] != since:
             return answer(task, True)
-        if task["state"] in FINAL_STATES:
+        if _settled(task):
             return answer(task, False)
-        seen = (task["state"], task["cancel_requested"], task["output_ready"])
+        seen = _progress(task)
         while limit - (time.monotonic() - started) >= floor:
             self._sleep(floor)
             task = self._fetch_task(args["task_id"], use_cache=False)
-            if (task["state"], task["cancel_requested"], task["output_ready"]) != seen:
+            if _progress(task) != seen:
                 return answer(task, True)
         return answer(task, False)
 
@@ -748,6 +778,7 @@ class LocalTools:
         request = {"paths": resolved, "model": args["model"], "task": args.get("task"),
                    "budget": args["budget"], "max_credits": float(args["max_credits"]),
                    "label": args.get("label"), "text": args.get("text"),
+                   "radiomics": args.get("radiomics"),
                    "series": sorted({str(s) for s in series}) if series else None,
                    "force": bool(args.get("force", False))}
         return self.runs.start(request, resolved, shown)
@@ -760,7 +791,9 @@ class LocalTools:
 
     def _download_result(self, args: Dict[str, Any]) -> Dict[str, Any]:
         """Save the result in an allowed folder; the same call repeated
-        waits for (or returns) the same file instead of downloading again."""
+        waits for (or returns) the same file instead of downloading again.
+        Radiomic features can be computed again, so for theirs the client
+        looks whether the file saved before is still the table."""
         task_id, part = args["task_id"], args.get("part")
         if not TASK_ID_RX.fullmatch(str(task_id)):
             raise ToolFailure("invalid_arguments", "task_id")
@@ -772,7 +805,8 @@ class LocalTools:
         with self._downloads_lock:
             known = self._downloads.get(key)
             stale = known is not None and known.done.is_set() and (
-                known.error is not None or not (known.path and os.path.exists(known.path)))
+                part in client_mod.RADIOMICS_PARTS or known.error is not None
+                or not (known.path and os.path.exists(known.path)))
             if known is None or stale:
                 known = self._downloads[key] = self._start_download(task_id, part, folder)
         known.done.wait(self.download_wait)
@@ -793,7 +827,11 @@ class LocalTools:
             try:
                 saved = client.download(task_id, out=folder, part=part)
                 if saved.skipped:
-                    raise ToolFailure("not_ready", extra={"state": saved.skipped[0][1]})
+                    state = saved.skipped[0][1]
+                    if state == "none":
+                        raise ToolFailure("local_error", messages.text(
+                            "mcp.no_radiomics", task_id=task_id, set="basic"))
+                    raise ToolFailure("not_ready", extra={"state": state})
                 download.path = str(saved[0])
                 download.size = os.path.getsize(download.path)
             except BaseException as error:
