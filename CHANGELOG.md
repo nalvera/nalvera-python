@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0
 
 - Radiomic features. `nalvera.run(..., radiomics="basic")` computes first-order, shape and texture features for every structure of a segmentation, `"full"` on filtered images too, and `nalvera.compute_radiomics(tasks)` does so for tasks that have finished. `nalvera.wait` follows them, `Task.radiomics` holds their state, `download(part="radiomics")` saves the table (CSV), and `radiomics=` in `estimate_run` and `estimate` adds their cost. On the command line: the option `--radiomics` of `nalvera run` and `nalvera estimate`, `--part radiomics` of `nalvera download`, and the command `nalvera radiomics`. The MCP tools `estimate_cost`, `run_scan` and `download_result` take them too. Examples: `examples/radiomic_features.py` and `examples/notebooks/radiomic_features.ipynb`.
 - FennecSeg (`fennecseg`) is on the platform: nine CT tasks that each outline a group of structures (abdominal organs, vertebrae, lungs and heart, ribs, large bones, hip and back muscles, vessels, brain and bowel, arm and leg bones). It runs like any other segmentation model, and `nalvera.models()` lists it. The package's code is unchanged.
