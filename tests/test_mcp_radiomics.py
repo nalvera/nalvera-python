@@ -58,12 +58,12 @@ def test_the_estimate_of_a_folder_adds_up_each_part(session, server, mcp_env):
     nifti(mcp_env, "scans/a.nii.gz", seed=1)
     nifti(mcp_env, "scans/b.nii.gz", seed=2)
     nifti(mcp_env, "scans/c.nii.gz", seed=3, shape=(9, 8, 6))
-    server.personal_credits = 10.0
+    server.personal_credits = 7.0
     found = session.ok("estimate_cost", {"model": MODEL, "path": "scans", "radiomics": "basic"})
     assert (found["credits"], found["task_credits"], found["radiomics_credits"]) \
-        == (10.25, 4.25, 6.0)
+        == (7.25, 4.25, 3.0)
     assert [b["sufficient"] for b in found["budgets"]] == [False]
-    server.personal_credits = 10.25
+    server.personal_credits = 7.25
     found = session.ok("estimate_cost", {"model": MODEL, "path": "scans", "radiomics": "basic"})
     assert [b["sufficient"] for b in found["budgets"]] == [True]
 
@@ -94,10 +94,10 @@ def test_a_run_asks_for_the_features(session, server, mcp_env):
     nifti(mcp_env, "ct_a.nii.gz", seed=1)
     run = session.ok("run_scan", RUN)
     done = run_to_end(session, run["run_id"])
-    assert done["state"] == "done" and done["charged_credits"] == 3.25
-    assert done["estimate"]["credits"] == 3.25
+    assert done["state"] == "done" and done["charged_credits"] == 2.25
+    assert done["estimate"]["credits"] == 2.25
     [scan] = done["scans"]
-    assert scan["charged"] == {"source": "personal", "lab_id": None, "credits": 3.25}
+    assert scan["charged"] == {"source": "personal", "lab_id": None, "credits": 2.25}
     task = session.ok("get_task", {"task_id": scan["task_id"]})
     assert (task["radiomics"]["set"], task["radiomics"]["state"]) == ("basic", "requested")
 
@@ -105,8 +105,8 @@ def test_a_run_asks_for_the_features(session, server, mcp_env):
 def test_the_cap_holds_for_a_task_and_its_features(session, server, mcp_env):
     nifti(mcp_env, "ct_a.nii.gz", seed=1)
     server.free_tasks_left = 1                     # pays for the task alone: never counted on
-    run = run_to_end(session, session.ok("run_scan", {**RUN, "max_credits": 2.5})["run_id"])
-    assert run["state"] == "over_max_credits" and run["estimate"]["paid_credits"] == 3.25
+    run = run_to_end(session, session.ok("run_scan", {**RUN, "max_credits": 2.0})["run_id"])
+    assert run["state"] == "over_max_credits" and run["estimate"]["paid_credits"] == 2.25
     assert run["estimate"]["free_tasks"] == 0 and server.free_tasks_left == 1
     assert server.calls("POST", "/api/v1/uploads") == [] and task_count(server) == 0
 
@@ -118,9 +118,9 @@ def test_a_folder_of_several_scans_lists_each_with_its_features(session, server,
     server.free_tasks_left = 3
     run = run_to_end(session, session.ok("run_scan", {**RUN, "paths": ["study"]})["run_id"])
     assert run["state"] == "needs_confirmation"
-    assert [s["credits"] for s in run["series_to_confirm"]] == [3.25, 3.25]
+    assert [s["credits"] for s in run["series_to_confirm"]] == [2.25, 2.25]
     shown = run["estimate"]
-    assert (shown["credits"], shown["free_tasks"], shown["paid_credits"]) == (6.5, 1, 3.25)
+    assert (shown["credits"], shown["free_tasks"], shown["paid_credits"]) == (4.5, 1, 2.25)
 
 
 def test_two_free_tasks_pay_with_a_cap_of_zero(session, server, mcp_env):
@@ -135,8 +135,8 @@ def test_a_run_says_who_paid_the_features_of_a_free_task(session, server, mcp_en
     nifti(mcp_env, "ct_a.nii.gz", seed=1)
     server.free_tasks_left = 1
     run = run_to_end(session, session.ok("run_scan", RUN)["run_id"])
-    assert run["scans"][0]["charged"] == {"source": "personal", "lab_id": None, "credits": 2.0}
-    assert run["charged_credits"] == 2.0 and server.personal_credits == 98.0
+    assert run["scans"][0]["charged"] == {"source": "personal", "lab_id": None, "credits": 1.0}
+    assert run["charged_credits"] == 1.0 and server.personal_credits == 99.0
 
 
 @pytest.mark.parametrize("had, wanted, told", [(None, "basic", True), ("basic", "full", True),

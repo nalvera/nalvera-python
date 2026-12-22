@@ -437,7 +437,7 @@ def test_radiomic_features_with_a_segmentation(ex):
     done = ex.run("radiomic_features.py")
     [task] = ex.api_tasks()
     assert task["body"]["radiomics"] == "basic" and task["budget"] == "personal"
-    assert ex.server.personal_credits == 100.0 - ex.server.credits_per_task - RADIOMICS_CREDITS
+    assert ex.server.personal_credits == 100.0 - ex.server.credits_per_task - RADIOMICS_CREDITS["basic"]
     assert ex.files("results") == ["ct_scan__totalsegmentator_ct__total.nii.gz",
                                    "ct_scan__totalsegmentator_ct__total__radiomics.csv"]
     # A structure without values is in the table and not in what the script prints.

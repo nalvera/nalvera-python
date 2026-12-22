@@ -53,7 +53,7 @@ def test_an_estimate_names_the_part_of_the_features(client):
     plain = client.estimate(MODEL, TASK, **GRID)
     found = client.estimate(MODEL, TASK, radiomics="Basic", **GRID)
     assert (plain["credits"], plain["radiomics_credits"]) == (1.25, 0.0)
-    assert (found["credits"], found["radiomics_credits"]) == (3.25, RADIOMICS_CREDITS)
+    assert (found["credits"], found["radiomics_credits"]) == (2.25, RADIOMICS_CREDITS["basic"])
 
 
 def test_without_radiomics_the_estimate_request_is_as_before(client, server):
@@ -107,9 +107,10 @@ def test_a_run_asks_for_them_with_each_task(make_client, server, scans, out, wan
     assert [b["radiomics"] for b in _bodies(server)] == [wanted, wanted]
     assert [_state(t) for t in result] == [(wanted, "requested")] * 2
     assert result[0].radiomics["image"] == RADIOMICS_IMAGE
-    assert result.charged_credits == 6.5 and server.personal_credits == 93.5
-    assert messages.text("run.plan_radiomics", count=2, set=wanted, credits="6.50",
-                         radiomics="4.00") in out.getvalue()
+    features = 2 * RADIOMICS_CREDITS[wanted]
+    assert result.charged_credits == 2.5 + features and server.personal_credits == 97.5 - features
+    assert messages.text("run.plan_radiomics", count=2, set=wanted, credits=f"{2.5 + features:.2f}",
+                         radiomics=f"{features:.2f}") in out.getvalue()
 
 
 def test_a_run_without_them_sends_what_it_always_sent(client, server, scans):
@@ -144,11 +145,11 @@ def test_a_free_period_pays_for_both(make_client, server, scans, out):
 def test_a_single_free_task_leaves_the_features_to_the_budget(make_client, server, scans, out):
     server.free_tasks_left = 1
     (task,) = make_client().run(scans("a.nii.gz"), model=MODEL, radiomics="basic")
-    assert server.free_tasks_left == 0 and server.personal_credits == 98.0
-    assert task.charged["credits"] == RADIOMICS_CREDITS
+    assert server.free_tasks_left == 0 and server.personal_credits == 99.0
+    assert task.charged["credits"] == RADIOMICS_CREDITS["basic"]
     shown = out.getvalue()
-    assert messages.text("run.plan_free_radiomics", used=1, credits="2.00") in shown
-    features = messages.text("run.charge_personal", credits="2.00")
+    assert messages.text("run.plan_free_radiomics", used=1, credits="1.00") in shown
+    features = messages.text("run.charge_personal", credits="1.00")
     assert messages.text("run.charge_free_task", charge=features) in shown
 
 
@@ -156,9 +157,9 @@ def test_free_tasks_are_counted_two_for_a_task(make_client, server, scans, out):
     server.free_tasks_left = 3                     # a pays with two, b's own task with the third
     result = make_client().run([scans("a.nii.gz"), scans("b.nii.gz"), scans("c.nii.gz")],
                                model=MODEL, radiomics="basic")
-    assert [t.charged["credits"] for t in result] == [0.0, 2.0, 3.25]
-    assert messages.text("run.plan_free_radiomics", used=3, credits="5.25") in out.getvalue()
-    assert result.charged_credits == 5.25
+    assert [t.charged["credits"] for t in result] == [0.0, 1.0, 2.25]
+    assert messages.text("run.plan_free_radiomics", used=3, credits="3.25") in out.getvalue()
+    assert result.charged_credits == 3.25
 
 
 def test_the_question_names_what_is_left_to_pay(make_client, server, scans):
@@ -166,8 +167,8 @@ def test_the_question_names_what_is_left_to_pay(make_client, server, scans):
     server.free_tasks_left = 1
     client, out = _terminal(make_client, "1\n")
     client.run(scans("a.nii.gz"), model=MODEL, radiomics="basic")
-    assert "2.00" in out.getvalue().split(messages.text("budget.prompt", default=2))[0]
-    assert server.personal_credits == 98.0
+    assert "1.00" in out.getvalue().split(messages.text("budget.prompt", default=2))[0]
+    assert server.personal_credits == 99.0
 
 
 def test_only_free_tasks_queues_what_they_pay_for_in_full(make_client, server, scans):
@@ -195,12 +196,12 @@ def test_only_free_tasks_and_none_left_says_so(make_client, server, scans):
 
 def test_the_cap_holds_for_the_task_and_its_features(make_client, server, scans):
     with pytest.raises(CreditCapExceeded) as caught:
-        make_client().run(scans("a.nii.gz"), model=MODEL, radiomics="basic", max_credits=3.0)
-    assert caught.value.extra["estimate"] == 3.25
+        make_client().run(scans("a.nii.gz"), model=MODEL, radiomics="basic", max_credits=2.0)
+    assert caught.value.extra["estimate"] == 2.25
     assert server.calls("POST", "/api/v1/uploads") == []
     result = make_client().run(scans("a.nii.gz"), model=MODEL, radiomics="basic",
-                               budget="personal", max_credits=3.25)
-    assert result.charged_credits == 3.25
+                               budget="personal", max_credits=2.25)
+    assert result.charged_credits == 2.25
 
 
 def test_a_cap_never_counts_on_a_left_over_free_task(make_client, server, scans, out):
@@ -213,15 +214,15 @@ def test_a_cap_never_counts_on_a_left_over_free_task(make_client, server, scans,
 
 def test_under_a_cap_every_charge_counts_with_its_features(make_client, server, scans):
     result = make_client().run([scans(f"{n}.nii.gz") for n in "abc"], model=MODEL,
-                               radiomics="basic", budget="personal", max_credits=9.75)
-    assert result.charged_credits == 9.75 and server.personal_credits == 90.25
+                               radiomics="basic", budget="personal", max_credits=6.75)
+    assert result.charged_credits == 6.75 and server.personal_credits == 93.25
 
 
 def test_too_few_credits_for_both_stops_before_any_upload(make_client, server, scans):
-    server.personal_credits = 3.0                  # the task alone would cost 1.25
+    server.personal_credits = 2.0                  # the task alone would cost 1.25
     with pytest.raises(InsufficientCredits):
         make_client().run(scans("a.nii.gz"), model=MODEL, radiomics="basic", budget="personal")
-    assert server.calls("POST", "/api/v1/uploads") == [] and server.personal_credits == 3.0
+    assert server.calls("POST", "/api/v1/uploads") == [] and server.personal_credits == 2.0
 
 
 # ── run again ─────────────────────────────────────────────────────────────────
@@ -273,8 +274,8 @@ def test_the_features_are_no_part_of_a_scans_identity(make_client, server, scans
 def test_a_lost_answer_charges_the_task_and_its_features_once(client, server, scans):
     server.inject("POST", "/api/v1/tasks", drop=True, after=True)
     result = client.run(scans("a.nii.gz"), model=MODEL, radiomics="basic", budget="personal")
-    assert len(server.tasks) == 1 and result.charged_credits == 3.25
-    assert server.personal_credits == 96.75 and _state(result[0]) == ("basic", "requested")
+    assert len(server.tasks) == 1 and result.charged_credits == 2.25
+    assert server.personal_credits == 97.75 and _state(result[0]) == ("basic", "requested")
 
 
 # ── estimate_run ──────────────────────────────────────────────────────────────
@@ -516,11 +517,11 @@ def test_the_features_of_one_finished_task(client, server, out):
     ref = server.add_task()
     task = client.compute_radiomics(ref)
     assert isinstance(task, nalvera.Task) and _state(task) == ("basic", "requested")
-    assert task.charged == {"source": "personal", "lab_id": None, "credits": 2.0}
-    assert server.personal_credits == 98.0
+    assert task.charged == {"source": "personal", "lab_id": None, "credits": 1.0}
+    assert server.personal_credits == 99.0
     shown = out.getvalue()
-    assert messages.text("radiomics.plan", count=1, set="basic", credits="2.00") in shown
-    charge = messages.text("run.charge_personal", credits="2.00")
+    assert messages.text("radiomics.plan", count=1, set="basic", credits="1.00") in shown
+    charge = messages.text("run.charge_personal", credits="1.00")
     assert messages.text("radiomics.asked", name="website-scan.nii.gz", set="basic",
                          charge=charge) in shown
     assert _state(client.wait(task)[0]) == ("basic", "done")
@@ -537,7 +538,7 @@ def test_the_features_of_several_come_back_as_a_list(client, server):
 def test_a_list_of_one_and_repeated_tasks(client, server):
     ref = server.add_task()
     assert [t.id for t in client.compute_radiomics([ref, ref])] == [ref]
-    assert server.personal_credits == 98.0
+    assert server.personal_credits == 99.0
 
 
 def test_the_objects_given_are_brought_up_to_date(client, server, scans):
@@ -589,7 +590,7 @@ def test_features_that_are_there_or_on_their_way_cost_nothing_again(client, serv
 def test_full_after_basic_and_an_edited_mask_are_computed(client, server, had, wanted):
     ref = server.add_task(radiomics=server.features(**had))
     assert _state(client.compute_radiomics(ref, wanted)) == (wanted, "requested")
-    assert server.personal_credits == 98.0
+    assert server.personal_credits == 100.0 - RADIOMICS_CREDITS[wanted]
 
 
 def test_failed_features_can_be_asked_for_again(client, server):
@@ -613,7 +614,7 @@ def test_a_generation_is_refused_before_anything_is_charged(client, server):
 def test_each_calculation_takes_one_free_task_first(client, server, out):
     server.free_tasks_left = 1
     tasks = client.compute_radiomics([server.add_task(), server.add_task()])
-    assert [t.charged["credits"] for t in tasks] == [0.0, 2.0]
+    assert [t.charged["credits"] for t in tasks] == [0.0, 1.0]
     assert [c["json"]["budget"] for c in _asked(server)] == ["free", "personal"]
     assert messages.text("run.plan_free", free=1, count=2) in out.getvalue()
 
@@ -631,7 +632,7 @@ def test_only_free_tasks_for_features(client, server, out):
 def test_features_on_a_lab_budget(client, server):
     server.add_lab(12, "Imaging Lab", 50.0)
     task = client.compute_radiomics(server.add_task(), budget="lab:12")
-    assert task.charged["lab_id"] == 12 and server.labs[0]["balance"] == 48.0
+    assert task.charged["lab_id"] == 12 and server.labs[0]["balance"] == 49.0
 
 
 def test_with_a_lab_the_budget_is_asked_or_required(make_client, server):
@@ -641,31 +642,31 @@ def test_with_a_lab_the_budget_is_asked_or_required(make_client, server):
     assert _asked(server) == []
     client, out = _terminal(make_client, "1\n")
     client.compute_radiomics(server.add_task())
-    assert server.personal_credits == 98.0
+    assert server.personal_credits == 99.0
     assert out.getvalue().count(messages.text("budget.prompt", default=2)) == 1
 
 
 def test_the_cap_stops_features_before_the_first_is_asked_for(client, server):
     with pytest.raises(CreditCapExceeded) as caught:
-        client.compute_radiomics([server.add_task(), server.add_task()], max_credits=3.0)
-    assert str(caught.value) == messages.text("error.max_credits_radiomics", estimate="4.00",
-                                              max_credits="3.00")
+        client.compute_radiomics([server.add_task(), server.add_task()], max_credits=1.5)
+    assert str(caught.value) == messages.text("error.max_credits_radiomics", estimate="2.00",
+                                              max_credits="1.50")
     assert _asked(server) == [] and server.personal_credits == 100.0
 
 
 def test_too_few_credits_for_one_calculation(client, server):
-    server.personal_credits = 1.0
+    server.personal_credits = 0.5
     with pytest.raises(InsufficientCredits):
         client.compute_radiomics(server.add_task())
     assert _asked(server) == []
 
 
 def test_credits_that_run_out_name_what_was_asked_for(client, server):
-    server.personal_credits = 5.0
+    server.personal_credits = 2.5
     refs = [server.add_task() for _ in range(3)]
     with pytest.raises(InsufficientCredits) as caught:
         client.compute_radiomics(refs)
-    assert [t.id for t in caught.value.tasks] == refs[:2] and server.personal_credits == 1.0
+    assert [t.id for t in caught.value.tasks] == refs[:2] and server.personal_credits == 0.5
 
 
 def _spend_free_tasks_after_the_prices(client, server, monkeypatch, left=1):
@@ -683,7 +684,7 @@ def _spend_free_tasks_after_the_prices(client, server, monkeypatch, left=1):
 def test_a_free_task_spent_elsewhere_falls_back_to_personal(client, server, monkeypatch, out):
     _spend_free_tasks_after_the_prices(client, server, monkeypatch)
     task = client.compute_radiomics(server.add_task())
-    assert task.charged["credits"] == 2.0
+    assert task.charged["credits"] == 1.0
     first, second = _asked(server)
     assert first["headers"]["Idempotency-Key"] == second["headers"]["Idempotency-Key"]
     assert messages.text("run.free_ran_out", budget="personal") in out.getvalue()
@@ -700,8 +701,8 @@ def test_free_tasks_spent_elsewhere_are_paid_up_to_the_cap(client, server, monke
     _spend_free_tasks_after_the_prices(client, server, monkeypatch, left=2)
     refs = [server.add_task(), server.add_task()]
     with pytest.raises(CreditCapExceeded) as caught:
-        client.compute_radiomics(refs, max_credits=3)
-    assert [t.id for t in caught.value.tasks] == refs[:1] and server.personal_credits == 98.0
+        client.compute_radiomics(refs, max_credits=1.5)
+    assert [t.id for t in caught.value.tasks] == refs[:1] and server.personal_credits == 99.0
 
 
 def test_only_free_tasks_never_go_on_with_credits(client, server, monkeypatch):
@@ -737,7 +738,7 @@ def test_features_asked_for_elsewhere_meanwhile_are_not_charged(client, server, 
 def test_a_lost_answer_for_features_charges_once(client, server):
     server.inject("POST", "/radiomics", drop=True, after=True)
     task = client.compute_radiomics(server.add_task())
-    assert len(_asked(server)) == 2 and server.personal_credits == 98.0
+    assert len(_asked(server)) == 2 and server.personal_credits == 99.0
     assert task.charged_now and _state(task) == ("basic", "requested")
 
 
@@ -746,7 +747,7 @@ def test_a_platform_that_stops_answering_names_what_was_asked_for(client, server
     server.inject("POST", f"{refs[1]}/radiomics", drop=True, times=99)
     with pytest.raises(NetworkError) as caught:
         client.compute_radiomics(refs)
-    assert [t.id for t in caught.value.tasks] == [refs[0]] and server.personal_credits == 98.0
+    assert [t.id for t in caught.value.tasks] == [refs[0]] and server.personal_credits == 99.0
 
 
 def test_with_too_many_waiting_the_next_one_waits_its_turn(client, server, fake_time, out):
@@ -761,7 +762,7 @@ def test_with_too_many_waiting_the_next_one_waits_its_turn(client, server, fake_
     client._transport.pause = pause
     client.compute_radiomics(server.add_task())
     assert messages.text("radiomics.cap_wait", limit=1, seconds=60) in out.getvalue()
-    assert len(_asked(server)) == 2 and server.personal_credits == 98.0
+    assert len(_asked(server)) == 2 and server.personal_credits == 99.0
 
 
 def test_a_key_that_may_not_queue_is_refused_on_this_computer(client, server):
@@ -791,7 +792,7 @@ def test_a_run_shows_them_beside_the_charge(client, server, scans):
     shown = repr(result)
     assert messages.text("table.radiomics_cell", set="basic",
                          state=messages.text("wait.state.requested")) in shown
-    assert messages.text("run.charge_personal", credits="3.25") in shown
+    assert messages.text("run.charge_personal", credits="2.25") in shown
 
 
 # ── the command line ──────────────────────────────────────────────────────────
@@ -843,9 +844,9 @@ def test_the_estimate_command_prices_both(command, server, scans):
     status, shown, _err = command("estimate", scans("a.nii.gz"), "--model", MODEL,
                                   "--radiomics", "basic")
     assert status == 0
-    assert messages.text("run.plan_radiomics", count=1, set="basic", credits="3.25",
-                         radiomics="2.00") in shown
-    assert messages.text("run.plan_free_radiomics", used=1, credits="2.00") in shown
+    assert messages.text("run.plan_radiomics", count=1, set="basic", credits="2.25",
+                         radiomics="1.00") in shown
+    assert messages.text("run.plan_free_radiomics", used=1, credits="1.00") in shown
 
 
 def test_the_radiomics_command_waits_and_saves(command, server, env):
@@ -872,7 +873,7 @@ def test_the_radiomics_command_with_a_task_that_still_runs(command, server, env)
 
 
 def test_the_radiomics_command_stopped_by_too_few_credits(command, server):
-    server.personal_credits = 3.0
+    server.personal_credits = 1.5
     refs = [server.add_task(), server.add_task()]
     status, shown, _err = command("radiomics", *refs, "--budget", "personal")
     assert status == cli.EXIT_CREDITS

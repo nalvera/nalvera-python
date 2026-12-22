@@ -38,8 +38,8 @@ _LABEL_RX = re.compile(r"[A-Za-z0-9 ._-]{1,60}")
 _LAB_RX = re.compile(r"lab:([1-9][0-9]{0,17})")
 
 # Radiomic features: Platform backend/radiomics.py (PRICE_CREDITS, SETS, IMAGE).
-RADIOMICS_CREDITS = 2.0
-RADIOMICS_SETS = ("basic", "full")
+RADIOMICS_CREDITS = {"basic": 1.0, "full": 2.0}
+RADIOMICS_SETS = tuple(RADIOMICS_CREDITS)
 RADIOMICS_IMAGE = "nalvera_radiomics_v1"
 RADIOMICS_KEYS = ("original_shape_MeshVolume", "original_shape_Sphericity",
                   "original_firstorder_Mean", "original_glcm_JointEntropy")
@@ -611,7 +611,7 @@ class FakeNalvera:
         `outdated` or `error`."""
         self.calculations += 1
         return {"set": set_, "script": list(script or ("done",)), "step": 0,
-                "credits": RADIOMICS_CREDITS, "outdated": False, "error": None, "key": None,
+                "credits": RADIOMICS_CREDITS[set_], "outdated": False, "error": None, "key": None,
                 "computed_at": f"2026-12-21T10:{self.calculations:02d}:00+00:00", **fields}
 
     # ── state ─────────────────────────────────────────────────────────────────
@@ -957,7 +957,7 @@ class _Handler(BaseHTTPRequestHandler):
                 if refusal:
                     return 400, error_body("invalid_request", detail=refusal), {}
             features = data.get("radiomics") if fake.radiomics is not None else None
-            task_credits, features_credits = credits, RADIOMICS_CREDITS if features else 0.0
+            task_credits, features_credits = credits, RADIOMICS_CREDITS.get(features, 0.0)
             credits, needed = round(credits + features_credits, 2), 2 if features else 1
             options = [{"budget": "personal", "name": "Personal",
                         "available_credits": fake.personal_credits,
@@ -1215,7 +1215,7 @@ class _Handler(BaseHTTPRequestHandler):
         if waiting >= fake.max_radiomics:
             return 429, error_body("too_many_active_tasks", retry_after=60,
                                    limit=fake.max_radiomics), {"Retry-After": "60"}
-        charged = fake._charge(RADIOMICS_CREDITS, budget, lab)
+        charged = fake._charge(RADIOMICS_CREDITS[data["radiomics"]], budget, lab)
         if charged is None:
             return 402, error_body("no_free_tasks" if budget == "free" else "insufficient_credits",
                                    budget=budget), {}
@@ -1294,7 +1294,7 @@ class _Handler(BaseHTTPRequestHandler):
         before = fake.free_tasks_left, fake.personal_credits, lab["balance"] if lab else None
         charged = fake._charge(credits_due, budget, lab)
         asked = data.get("radiomics") if fake.radiomics is not None else None
-        features = fake._charge(RADIOMICS_CREDITS, budget, lab) if charged and asked else None
+        features = fake._charge(RADIOMICS_CREDITS[asked], budget, lab) if charged and asked else None
         if charged is None or (asked and features is None):
             fake.free_tasks_left, fake.personal_credits = before[:2]
             if lab is not None:

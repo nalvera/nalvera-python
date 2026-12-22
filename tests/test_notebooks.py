@@ -172,7 +172,7 @@ def test_the_radiomics_notebook_shows_the_features_and_charges_them_once(kernel_
     values = _text(_cell(notebook, "import csv").outputs[0])
     assert "liver" in values and "adrenal_gland_left" not in values
     # The last cell asks again for features that are ready.
-    assert server.personal_credits == 100.0 - server.credits_per_task - RADIOMICS_CREDITS
+    assert server.personal_credits == 100.0 - server.credits_per_task - RADIOMICS_CREDITS["basic"]
     assert not [c for c in server.calls("POST") if c["path"].endswith("/radiomics")]
 
 
