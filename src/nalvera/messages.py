@@ -612,7 +612,7 @@ MESSAGES: Dict[str, str] = {
         "{name}: radiomic features failed ({error}). Nothing is charged for them.",
     # {count}: tasks whose radiomic features are not ready; {ids}: their ids, joined by spaces
     "wait.radiomics_pending":
-        "Radiomic features still being computed: {count}. {%download_radiomics} saves them "
+        "Radiomic features not ready yet: {count}. {%download_radiomics} saves them "
         "later.",
     # no placeholders
     "wait.interrupted": "Stopped waiting. The tasks keep running; {%wait} picks them up again.",

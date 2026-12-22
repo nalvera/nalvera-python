@@ -158,6 +158,7 @@ def radiomics_out(raw: Any) -> Optional[Dict[str, Any]]:
     if not isinstance(raw, dict):
         return None
     return {"set": _text(raw.get("set")), "state": str(raw.get("state") or "unknown"),
+            "queue_position": _integer(raw.get("queue_position")),
             "computed_at": _text(raw.get("computed_at")), "outdated": bool(raw.get("outdated")),
             "credits": _number(raw.get("credits")) or 0.0, "image": _text(raw.get("image")),
             "error": _text(raw.get("error"))}

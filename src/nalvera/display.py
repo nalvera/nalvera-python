@@ -19,7 +19,7 @@ import os
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import messages
-from .errors import redact
+from .errors import bounded, redact
 from .report import printable
 
 #: The longest cell shown, in characters; a longer value ends in "…".
@@ -27,6 +27,8 @@ CELL_MAX = 200
 #: The longest path shown in a table; a longer one is cut in the middle of its
 #: folder part, and its file name stays whole.
 PATH_MAX = 60
+#: The highest place in the queue taken from an answer.
+MAX_QUEUE_POSITION = 1e9
 
 Rows = List[List[Any]]
 
@@ -195,9 +197,8 @@ TASK_COLUMNS = ("task_id", "name", "model", "task", "state", "queue", "waited", 
 
 def task_row(task: Any) -> List[Any]:
     """One task (a ``nalvera.Task``) as a row of ``TASK_COLUMNS``."""
-    position = task.queue_position if task.state == "queued" else None
     return [task.id, task.display_name, task.model, task.task,
-            state_text(task.state, task.cancelling), position,
+            state_text(task.state, task.cancelling), queue_position(task),
             duration(task.waited_seconds), duration(task.running_seconds)]
 
 
@@ -210,6 +211,17 @@ def radiomics_state(task: Any) -> str:
         return "none"
     state = str(features["state"])
     return "outdated" if state == "done" and features.get("outdated") else state
+
+
+def queue_position(task: Any) -> Optional[int]:
+    """The place in the queue of a task that waits, or of a completed task's
+    radiomic features that do; None when nothing of it waits."""
+    if task.state == "queued":
+        return task.queue_position
+    if task.state != "completed" or radiomics_state(task) != "requested":
+        return None
+    place = bounded(task.radiomics.get("queue_position"), 1, MAX_QUEUE_POSITION)
+    return int(place) if place is not None else None
 
 
 def with_radiomics(tasks: Sequence[Any], columns: Sequence[str], rows: Rows

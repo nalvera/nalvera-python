@@ -157,6 +157,7 @@ def test_an_earlier_task_without_the_features_says_how_to_get_them(session, serv
 def test_waiting_follows_the_features_of_a_completed_task(session, server):
     ref = server.add_task(radiomics=server.features("basic", "requested", "requested",
                                                     "computing", "computing", "done"))
+    assert session.ok("get_task", {"task_id": ref})["radiomics"]["queue_position"] == 1
     states = []
     for _ in range(4):
         found = session.ok("wait_for_task", {"task_id": ref, "since_state": "completed"})

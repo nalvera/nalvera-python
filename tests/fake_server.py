@@ -690,7 +690,12 @@ class FakeNalvera:
         if state is None:
             return None
         lost = self._state(record) in ("failed", "cancelled")
+        # In the queue once the task is finished, one place further at each GET.
+        to_come = block["script"][min(block["step"], len(block["script"]) - 1):]
+        waits = state == "requested" and self._state(record) == "completed"
         return {"state": state, "set": block["set"], "image": RADIOMICS_IMAGE,
+                "queue_position": next((i for i, s in enumerate(to_come) if s != "requested"),
+                                       len(to_come)) if waits else None,
                 "outdated": state == "done" and block["outdated"],
                 "computed_at": block["computed_at"] if state == "done" else None,
                 "error": None if state != "failed" else "The task did not complete." if lost

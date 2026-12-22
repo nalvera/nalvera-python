@@ -113,7 +113,6 @@ _STALE_WORKDIR_SECONDS = 24 * 3600
 KEY_WARN_DAYS = 14
 # The largest numbers taken from an answer; past them a value counts as the
 # cap (a price past it is more than any max_credits).
-_MAX_QUEUE_POSITION = 1e9
 _MAX_SECONDS = 10 * 366 * 86400.0
 _MAX_CREDITS = 1e9
 _MAX_POLL_FLOOR = 300.0
@@ -143,7 +142,8 @@ class Task:
     first answer was lost and the request was sent again).
     ``radiomics`` is None for a task without radiomic features, else a dict:
     ``set`` (``basic`` or ``full``), ``state`` (``requested``, ``computing``,
-    ``done`` or ``failed``, then with ``error``), ``computed_at``,
+    ``done`` or ``failed``, then with ``error``), ``queue_position`` (its place
+    among the AI tasks while it waits there), ``computed_at``,
     ``outdated`` (True once the mask was edited after that), ``credits``
     (what they cost) and ``image`` (the version that computes them).
     """
@@ -203,7 +203,7 @@ class Task:
             "created_at", "started_at", "completed_at",
             "error", "output_kind", "parts", "source")}
         # Numbers from the answer stay within sense: no infinity, no NaN.
-        position = bounded(data.get("queue_position"), 0, _MAX_QUEUE_POSITION)
+        position = bounded(data.get("queue_position"), 0, display.MAX_QUEUE_POSITION)
         known["queue_position"] = int(position) if position is not None else None
         for name in ("waited_seconds", "running_seconds"):
             known[name] = bounded(data.get(name), 0.0, _MAX_SECONDS)
@@ -2223,7 +2223,7 @@ class Client:
                 lines = []
                 for tid in ids:
                     item = current[tid]
-                    mark = (item.state, item.queue_position, item.cancel_requested,
+                    mark = (item.state, display.queue_position(item), item.cancel_requested,
                             display.radiomics_state(item))
                     fields = self._wait_fields(item)
                     lines.append(messages.text("wait.line", **fields))
@@ -2345,11 +2345,12 @@ class Client:
 
     def _wait_fields(self, item: Task) -> Dict[str, Any]:
         position = radiomics = ""
-        if item.state == "queued" and item.queue_position is not None:
-            position = messages.text("wait.position", position=item.queue_position)
+        if display.queue_position(item) is not None:
+            position = messages.text("wait.position", position=display.queue_position(item))
         if item.state == "completed" and display.radiomics_state(item) != "none":
             radiomics = messages.text("wait.radiomics", state=display.state_text(
-                display.radiomics_state(item)))
+                display.radiomics_state(item))) + position
+            position = ""
         return {"name": printable(item.display_name), "state": _state_text(item),
                 "position": position, "radiomics": radiomics,
                 "waited": _duration(item.waited_seconds),

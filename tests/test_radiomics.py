@@ -11,7 +11,7 @@ import pytest
 
 import nalvera
 from fake_server import RADIOMICS_CREDITS, RADIOMICS_IMAGE, RADIOMICS_KEYS
-from nalvera import budget, cli, messages
+from nalvera import budget, cli, display, messages
 from nalvera.errors import (
     BudgetChoiceRequired,
     ConfigError,
@@ -326,6 +326,32 @@ def test_wait_follows_the_features_too(make_client, server, scans, out):
     assert shown.count(messages.text("wait.radiomics", state="computing")) == 1
 
 
+def test_wait_and_the_table_show_the_place_of_features_in_the_queue(client, server, out):
+    ref = server.add_task(radiomics=server.features("full", *["requested"] * 4, "computing",
+                                                    "done"))
+    task = client.task(ref)
+    place = task.radiomics["queue_position"]
+    assert place > 2 and task.queue_position is None              # the task itself is finished
+    assert display.task_row(task)[display.TASK_COLUMNS.index("queue")] == place
+    client.wait(ref)
+    waiting = messages.text("wait.radiomics", state=messages.text("wait.state.requested"))
+    for at in range(1, place):
+        assert out.getvalue().count(waiting + messages.text("wait.position", position=at)) == 1
+
+
+@pytest.mark.parametrize("state, features, shown", [
+    ("queued", None, 7), ("processing", {"state": "requested", "queue_position": 2}, None),
+    ("completed", None, None), ("completed", {"state": "requested", "queue_position": 2}, 2),
+    ("completed", {"state": "computing", "queue_position": 2}, None),
+    ("completed", {"state": "requested"}, None),                  # a platform that says no place
+    ("completed", {"state": "requested", "queue_position": "x"}, None),
+    ("completed", {"state": "requested", "queue_position": 1e300}, 10 ** 9)])
+def test_the_place_is_the_tasks_or_its_waiting_features(state, features, shown):
+    task = nalvera.Task.from_api({"id": "AB12", "state": state, "queue_position": 7,
+                                  "radiomics": features})
+    assert display.queue_position(task) == shown
+
+
 def test_wait_takes_a_finished_task_whose_features_are_to_come(client, server):
     done = server.add_task(radiomics=server.features("basic", "computing", "computing", "done"))
     (task,) = client.wait(done)
@@ -367,8 +393,8 @@ def test_features_that_do_not_move_end_the_wait_without_an_error(client, server,
 
 
 def test_features_that_move_are_waited_for_longer(client, server, fake_time):
-    # Slower than the 15 minutes in all; each step is a change.
-    refs = [server.add_task(radiomics=server.features("basic", *["requested"] * 30 * n, "done"))
+    # Slower than the 15 minutes in all; each place in the queue is a change.
+    refs = [server.add_task(radiomics=server.features("basic", *["requested"] * 80 * n, "done"))
             for n in range(1, 4)]
     assert {_state(t) for t in client.wait(refs)} == {("basic", "done")}
     assert fake_time.slept > 900

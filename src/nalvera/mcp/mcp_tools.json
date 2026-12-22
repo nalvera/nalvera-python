@@ -289,7 +289,7 @@
               "parts": {"type": ["array", "null"], "items": {"type": "string"}},
               "source": {"type": ["string", "null"]},
               "cancel_requested": {"type": "boolean"},
-              "radiomics": {"type": ["object", "null"], "properties": {"set": {"type": ["string", "null"]}, "state": {"type": "string"}, "computed_at": {"type": ["string", "null"]}, "outdated": {"type": "boolean"}, "credits": {"type": "number"}, "image": {"type": ["string", "null"]}, "error": {"type": ["string", "null"]}}, "additionalProperties": false}
+              "radiomics": {"type": ["object", "null"], "properties": {"set": {"type": ["string", "null"]}, "state": {"type": "string"}, "queue_position": {"type": ["integer", "null"]}, "computed_at": {"type": ["string", "null"]}, "outdated": {"type": "boolean"}, "credits": {"type": "number"}, "image": {"type": ["string", "null"]}, "error": {"type": ["string", "null"]}}, "additionalProperties": false}
             },
             "additionalProperties": false
           },
@@ -352,7 +352,7 @@
                 "parts": {"type": ["array", "null"], "items": {"type": "string"}},
                 "source": {"type": ["string", "null"]},
                 "cancel_requested": {"type": "boolean"},
-                "radiomics": {"type": ["object", "null"], "properties": {"set": {"type": ["string", "null"]}, "state": {"type": "string"}, "computed_at": {"type": ["string", "null"]}, "outdated": {"type": "boolean"}, "credits": {"type": "number"}, "image": {"type": ["string", "null"]}, "error": {"type": ["string", "null"]}}, "additionalProperties": false}
+                "radiomics": {"type": ["object", "null"], "properties": {"set": {"type": ["string", "null"]}, "state": {"type": "string"}, "queue_position": {"type": ["integer", "null"]}, "computed_at": {"type": ["string", "null"]}, "outdated": {"type": "boolean"}, "credits": {"type": "number"}, "image": {"type": ["string", "null"]}, "error": {"type": ["string", "null"]}}, "additionalProperties": false}
               },
               "additionalProperties": false
             }
@@ -399,7 +399,7 @@
           "parts": {"type": ["array", "null"], "items": {"type": "string"}},
           "source": {"type": ["string", "null"]},
           "cancel_requested": {"type": "boolean"},
-          "radiomics": {"type": ["object", "null"], "properties": {"set": {"type": ["string", "null"]}, "state": {"type": "string"}, "computed_at": {"type": ["string", "null"]}, "outdated": {"type": "boolean"}, "credits": {"type": "number"}, "image": {"type": ["string", "null"]}, "error": {"type": ["string", "null"]}}, "additionalProperties": false}
+          "radiomics": {"type": ["object", "null"], "properties": {"set": {"type": ["string", "null"]}, "state": {"type": "string"}, "queue_position": {"type": ["integer", "null"]}, "computed_at": {"type": ["string", "null"]}, "outdated": {"type": "boolean"}, "credits": {"type": "number"}, "image": {"type": ["string", "null"]}, "error": {"type": ["string", "null"]}}, "additionalProperties": false}
         },
         "additionalProperties": false
       },
@@ -447,7 +447,7 @@
               "parts": {"type": ["array", "null"], "items": {"type": "string"}},
               "source": {"type": ["string", "null"]},
               "cancel_requested": {"type": "boolean"},
-              "radiomics": {"type": ["object", "null"], "properties": {"set": {"type": ["string", "null"]}, "state": {"type": "string"}, "computed_at": {"type": ["string", "null"]}, "outdated": {"type": "boolean"}, "credits": {"type": "number"}, "image": {"type": ["string", "null"]}, "error": {"type": ["string", "null"]}}, "additionalProperties": false}
+              "radiomics": {"type": ["object", "null"], "properties": {"set": {"type": ["string", "null"]}, "state": {"type": "string"}, "queue_position": {"type": ["integer", "null"]}, "computed_at": {"type": ["string", "null"]}, "outdated": {"type": "boolean"}, "credits": {"type": "number"}, "image": {"type": ["string", "null"]}, "error": {"type": ["string", "null"]}}, "additionalProperties": false}
             },
             "additionalProperties": false
           },
@@ -494,7 +494,7 @@
           "parts": {"type": ["array", "null"], "items": {"type": "string"}},
           "source": {"type": ["string", "null"]},
           "cancel_requested": {"type": "boolean"},
-          "radiomics": {"type": ["object", "null"], "properties": {"set": {"type": ["string", "null"]}, "state": {"type": "string"}, "computed_at": {"type": ["string", "null"]}, "outdated": {"type": "boolean"}, "credits": {"type": "number"}, "image": {"type": ["string", "null"]}, "error": {"type": ["string", "null"]}}, "additionalProperties": false}
+          "radiomics": {"type": ["object", "null"], "properties": {"set": {"type": ["string", "null"]}, "state": {"type": "string"}, "queue_position": {"type": ["integer", "null"]}, "computed_at": {"type": ["string", "null"]}, "outdated": {"type": "boolean"}, "credits": {"type": "number"}, "image": {"type": ["string", "null"]}, "error": {"type": ["string", "null"]}}, "additionalProperties": false}
         },
         "additionalProperties": false
       },
