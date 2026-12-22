@@ -9,6 +9,7 @@ from nalvera import messages
 from test_mcp_support import (
     Session,
     make_tools,
+    needs_dicom,
     nifti,
     prepare_env,
     run_to_end,
@@ -108,6 +109,18 @@ def test_the_cap_holds_for_a_task_and_its_features(session, server, mcp_env):
     assert run["state"] == "over_max_credits" and run["estimate"]["paid_credits"] == 3.25
     assert run["estimate"]["free_tasks"] == 0 and server.free_tasks_left == 1
     assert server.calls("POST", "/api/v1/uploads") == [] and task_count(server) == 0
+
+
+@needs_dicom
+def test_a_folder_of_several_scans_lists_each_with_its_features(session, server, mcp_env):
+    import examples_helpers as helpers
+    helpers.write_dicom(mcp_env.work / "study", (3, 5), seed=40)
+    server.free_tasks_left = 3
+    run = run_to_end(session, session.ok("run_scan", {**RUN, "paths": ["study"]})["run_id"])
+    assert run["state"] == "needs_confirmation"
+    assert [s["credits"] for s in run["series_to_confirm"]] == [3.25, 3.25]
+    shown = run["estimate"]
+    assert (shown["credits"], shown["free_tasks"], shown["paid_credits"]) == (6.5, 1, 3.25)
 
 
 def test_two_free_tasks_pay_with_a_cap_of_zero(session, server, mcp_env):

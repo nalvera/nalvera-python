@@ -87,6 +87,8 @@ def test_where_they_are_not_offered_nothing_is_read_or_sent(client, server, scan
             call()
         assert caught.value.code == "radiomics_unavailable"
     assert server.calls("POST", "/api/v1/uploads") == [] == _asked(server)
+    # Asked for the smallest grid: before any scan is read.
+    assert [c["json"]["shape"] for c in server.calls("POST", "/api/v1/estimate")] == [[1, 1, 1]] * 3
     assert not (scans("a.nii.gz").parent.parent / "nalvera_scans.csv").exists()
 
 
@@ -277,15 +279,15 @@ def test_a_lost_answer_charges_the_task_and_its_features_once(client, server, sc
 
 # ── estimate_run ──────────────────────────────────────────────────────────────
 def test_estimate_run_prices_both(client, server, scans):
-    server.free_tasks_left = 3
+    server.free_tasks_left = 5
     found = client.estimate_run([scans(f"{n}.nii.gz") for n in "abc"], model=MODEL,
                                 radiomics="full")
     assert (found.credits, found.radiomics, found.radiomics_credits) == (9.75, "full", 6.0)
-    assert (found.free_count, found.paid_credits) == (1, 5.25)
+    assert (found.free_count, found.paid_credits) == (2, 2.0)
     shown = repr(found)
     assert messages.text("run.plan_radiomics", count=3, set="full", credits="9.75",
                          radiomics="6.00") in shown
-    assert messages.text("run.plan_free_radiomics", used=3, credits="5.25") in shown
+    assert messages.text("run.plan_free_radiomics", used=5, credits="2.00") in shown
     assert server.calls("POST", "/api/v1/uploads") == [] and server.tasks == {}
 
 
@@ -666,7 +668,7 @@ def test_credits_that_run_out_name_what_was_asked_for(client, server):
     assert [t.id for t in caught.value.tasks] == refs[:2] and server.personal_credits == 1.0
 
 
-def _spend_free_task_after_the_prices(client, server, monkeypatch):
+def _spend_free_tasks_after_the_prices(client, server, monkeypatch, left=1):
     real = client.budgets
 
     def budgets():
@@ -675,11 +677,11 @@ def _spend_free_task_after_the_prices(client, server, monkeypatch):
         return answer
 
     monkeypatch.setattr(client, "budgets", budgets)
-    server.free_tasks_left = 1
+    server.free_tasks_left = left
 
 
 def test_a_free_task_spent_elsewhere_falls_back_to_personal(client, server, monkeypatch, out):
-    _spend_free_task_after_the_prices(client, server, monkeypatch)
+    _spend_free_tasks_after_the_prices(client, server, monkeypatch)
     task = client.compute_radiomics(server.add_task())
     assert task.charged["credits"] == 2.0
     first, second = _asked(server)
@@ -688,15 +690,30 @@ def test_a_free_task_spent_elsewhere_falls_back_to_personal(client, server, monk
 
 
 def test_a_free_task_spent_elsewhere_never_breaks_the_cap(client, server, monkeypatch):
-    _spend_free_task_after_the_prices(client, server, monkeypatch)
+    _spend_free_tasks_after_the_prices(client, server, monkeypatch)
     with pytest.raises(CreditCapExceeded):
         client.compute_radiomics(server.add_task(), max_credits=0)
     assert server.personal_credits == 100.0
 
 
+def test_free_tasks_spent_elsewhere_are_paid_up_to_the_cap(client, server, monkeypatch):
+    _spend_free_tasks_after_the_prices(client, server, monkeypatch, left=2)
+    refs = [server.add_task(), server.add_task()]
+    with pytest.raises(CreditCapExceeded) as caught:
+        client.compute_radiomics(refs, max_credits=3)
+    assert [t.id for t in caught.value.tasks] == refs[:1] and server.personal_credits == 98.0
+
+
+def test_only_free_tasks_never_go_on_with_credits(client, server, monkeypatch):
+    _spend_free_tasks_after_the_prices(client, server, monkeypatch)
+    with pytest.raises(NoFreeTasks):
+        client.compute_radiomics(server.add_task(), budget="free")
+    assert len(_asked(server)) == 1 and server.personal_credits == 100.0
+
+
 def test_a_free_task_spent_elsewhere_never_picks_a_lab_alone(client, server, monkeypatch):
     server.add_lab(12, "Imaging Lab", 50.0)
-    _spend_free_task_after_the_prices(client, server, monkeypatch)
+    _spend_free_tasks_after_the_prices(client, server, monkeypatch)
     with pytest.raises(BudgetChoiceRequired):
         client.compute_radiomics(server.add_task())
     assert server.labs[0]["balance"] == 50.0 and server.personal_credits == 100.0
