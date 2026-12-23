@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- FastSurfer (`fastsurfer`) is on the platform: brain segmentation on T1-weighted MRI in three tasks, the whole brain (`brain`), the cerebellum (`cerebellum`) and the hypothalamus with the small structures around it (`hypothalamus`). It runs like any other segmentation model, and `nalvera.models()` lists it. The package's code is unchanged.
+
 ## 0.2.0
 
 - Radiomic features. `nalvera.run(..., radiomics="basic")` computes first-order, shape and texture features for every structure of a segmentation, `"full"` on filtered images too, and `nalvera.compute_radiomics(tasks)` does so for tasks that have finished. `nalvera.wait` follows them, `Task.radiomics` holds their state, `download(part="radiomics")` saves the table (CSV), and `radiomics=` in `estimate_run` and `estimate` adds their cost. On the command line: the option `--radiomics` of `nalvera run` and `nalvera estimate`, `--part radiomics` of `nalvera download`, and the command `nalvera radiomics`. The MCP tools `estimate_cost`, `run_scan` and `download_result` take them too. Examples: `examples/radiomic_features.py` and `examples/notebooks/radiomic_features.ipynb`.

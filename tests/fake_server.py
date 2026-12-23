@@ -187,6 +187,11 @@ CATALOG: List[Tuple[str, str, str, str, str, List[Tuple[str, str, bool, Optional
         ("organs", "Brain, bowel and other organs", False, "CT", 0.006, ".nii.gz"),
         ("limbs", "Arm and leg bones", False, "CT", 0.006, ".nii.gz"),
     ]),
+    ("fastsurfer", "FastSurfer", "2.6.1", "MRI", "img3-seg3", [
+        ("brain", "Whole brain", True, "MRI", 0.03, ".nii.gz"),
+        ("cerebellum", "Cerebellum", False, "MRI", 0.03, ".nii.gz"),
+        ("hypothalamus", "Hypothalamus", False, "MRI", 0.03, ".nii.gz"),
+    ]),
     ("musclemap", "MuscleMap MRI", "2.0", "MRI", "img3-seg3", [
         ("wholebody", "Whole body", True, None, 0.01, ".nii.gz"),
     ]),

@@ -1,6 +1,6 @@
 ---
 name: nalvera
-description: Runs Nalvera.AI tasks on CT and MRI scans from Python with the nalvera package. Covers CT or MRI segmentation in the cloud (TotalSegmentator, MOOSE, NV-Segment-CT, MRSegmentator, FennecSeg, MuscleMap), radiomic features of the segmented structures, research reports from CT (Merlin, NV-Reason-CT) and synthetic CT or brain MRI (MAISI-v2). Reads NIfTI files and DICOM folders, and anonymizes each scan on the computer that runs the package before upload. Use when the person mentions Nalvera, nalvera.ai or the nalvera package, or wants CT or MRI segmentation, radiomic features, a research report from a CT or a synthetic scan in the cloud, from a notebook or script. Research use only.
+description: Runs Nalvera.AI tasks on CT and MRI scans from Python with the nalvera package. Covers CT or MRI segmentation in the cloud (TotalSegmentator, MOOSE, NV-Segment-CT, MRSegmentator, FennecSeg, MuscleMap, FastSurfer), radiomic features of the segmented structures, research reports from CT (Merlin, NV-Reason-CT) and synthetic CT or brain MRI (MAISI-v2). Reads NIfTI files and DICOM folders, and anonymizes each scan on the computer that runs the package before upload. Use when the person mentions Nalvera, nalvera.ai or the nalvera package, or wants CT or MRI segmentation, radiomic features, a research report from a CT or a synthetic scan in the cloud, from a notebook or script. Research use only.
 license: Apache-2.0
 ---
 
@@ -71,6 +71,7 @@ print(paths)                       # results/ct_scan__totalsegmentator_ct__total
 | MRSegmentator | `mrsegmentator` | MRI or CT | label maps (NIfTI) |
 | FennecSeg | `fennecseg` | CT | label maps (NIfTI) |
 | MuscleMap MRI | `musclemap` | MRI | label maps (NIfTI) |
+| FastSurfer | `fastsurfer` | T1-weighted brain MRI | label maps (NIfTI) |
 | Merlin | `merlin` | abdominal CT | text and numeric arrays |
 | NV-Reason-CT | `nv_reason_ct` | chest or abdominal CT | a written report |
 | MAISI-v2 | `nv_generate_ctmr` | none | a synthetic CT or brain MRI volume, or a CT body mask |
