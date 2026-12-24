@@ -17,7 +17,7 @@ account's own free tasks). The package decides what it SENDS:
 3. No budget given, and free tasks cover only part: the free part is sent
    as ``free``. For the rest, an account with no active lab pays from
    ``personal``; with a lab, ``yes`` takes the suggested budget (the active
-   lab with the highest balance, as on the Submit page), a terminal gets
+   lab in which you may spend the most, as on the Submit page), a terminal gets
    one question (how many tasks are free, what the rest costs, each
    budget's balance), and without a terminal ``BudgetChoiceRequired``
    is raised before anything is uploaded.

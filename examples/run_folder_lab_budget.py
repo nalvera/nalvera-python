@@ -1,4 +1,4 @@
-"""Run a folder and charge the lab the website suggests: your active lab with the most credits.
+"""Run a folder and charge the lab the website suggests: the one where you can spend the most.
 
 Free tasks are still used first. Spends credits from that lab; with no active lab it stops
 before uploading. Run: python run_folder_lab_budget.py

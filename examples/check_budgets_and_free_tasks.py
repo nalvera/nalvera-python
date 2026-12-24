@@ -18,4 +18,4 @@ print('budget="personal":', personal["available_credits"], "credits:",
 for lab in budgets["labs"]:
     print(f'budget="lab:{lab["id"]}": {lab["name"]},', lab["balance"], "credits,",
           lab["member_status"])
-print("Suggested:", budgets["suggested"])     # the active lab with the most credits, else personal
+print("Suggested:", budgets["suggested"])     # the lab where you can spend the most, else personal

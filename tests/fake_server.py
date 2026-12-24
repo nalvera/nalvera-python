@@ -201,14 +201,14 @@ CATALOG: List[Tuple[str, str, str, str, str, List[Tuple[str, str, bool, Optional
          ".nii.gz"),
         ("rflow-mask", "Body mask", False, "CT", 0.008, ".nii.gz"),
     ]),
-    ("merlin", "Merlin — 3D Abdominal CT Vision-Language", "1.0", "CT", "img3-txt", [
+    ("merlin", "Merlin", "1.0", "CT", "img3-txt", [
         ("report", "Radiology report", False, None, 0.008, ".txt"),
         ("image_embedding", "Image embedding", False, None, 0.008, ".npy"),
-        ("contrastive", "Image–text similarity", False, None, 0.008, ".npy"),
+        ("contrastive", "Image-text similarity", False, None, 0.008, ".npy"),
         ("phenotype", "Phenotype findings", True, None, 0.008, ".txt"),
         ("five_year_prediction", "5-year disease risk", False, None, 0.008, ".txt"),
     ]),
-    ("nv_reason_ct", "NV-Reason-CT — 3D Chest & Abdominal CT Reasoning", "0.1", "CT",
+    ("nv_reason_ct", "NV-Reason-CT", "0.1", "CT",
      "img3-txt", [
          ("chest_report", "Structured chest report", True, None, 0.008, ".txt"),
          ("abdomen_report", "Structured abdominal report", False, None, 0.008, ".txt"),

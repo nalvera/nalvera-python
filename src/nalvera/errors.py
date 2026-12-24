@@ -128,8 +128,8 @@ class BudgetChoiceRequired(NalveraError):
     """The account belongs to a lab, no budget was chosen, and nobody can be
     asked. ``options`` lists the budgets to choose from (``"personal"``,
     ``"lab:12"``...) with their balances; ``suggested`` is the one the
-    platform suggests (the active lab with the highest balance, as on the
-    Submit page). Pass one as ``budget=`` or set ``NALVERA_BUDGET``."""
+    platform suggests (the active lab in which you may spend the most, as on
+    the Submit page). Pass one as ``budget=`` or set ``NALVERA_BUDGET``."""
     default_code = "budget_choice_required"
 
     def __init__(self, options: List[Dict[str, Any]], message: Optional[str] = None,
@@ -151,8 +151,8 @@ class BudgetChoiceRequired(NalveraError):
 
 
 def _suggestion(options: List[Dict[str, Any]]) -> str:
-    """The platform's rule (``js/submit-pricing.js``): the lab with the
-    highest balance, ties by name; with no lab, personal."""
+    """The platform's rule (``js/submit-pricing.js``): the lab in which you may
+    spend the most, ties by name; with no lab, personal."""
     labs = [o for o in options if str(o.get("budget", "")).startswith("lab:")]
     if not labs:
         return "personal"
