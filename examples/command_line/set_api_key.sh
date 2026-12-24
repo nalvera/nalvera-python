@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Give the nalvera command your API key, then check the sign-in. Spends nothing.
-# Get a key: sign in at https://nalvera.ai, menu (⋮) → Settings → API, switch on API access and
+# Get a key: sign in at https://nalvera.ai, your initials → Settings → API, switch on API access and
 # create a key; tick "Run tasks and spend credits" to run tasks. The key is shown once.
 # Run: bash set_api_key.sh
 set -euo pipefail

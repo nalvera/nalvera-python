@@ -243,7 +243,7 @@ def shows_beside_results(reporter: Any) -> bool:
 
 def safe_write(stream: TextIO, text: str) -> None:
     """Write ``text``; a character the stream's encoding cannot show (such as
-    "⋮" on an old Windows console) is replaced instead of raising."""
+    "→" on an old Windows console) is replaced instead of raising."""
     try:
         stream.write(text)
     except UnicodeEncodeError:

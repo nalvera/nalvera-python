@@ -372,7 +372,7 @@ class _InterruptGuard:
 
 
 def _replace_unencodable(stream: Any) -> None:
-    """A console that cannot show "⋮" or "→" gets "?" instead of an
+    """A console that cannot show "→" gets "?" instead of an
     error."""
     try:
         stream.reconfigure(errors="replace")

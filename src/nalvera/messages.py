@@ -167,7 +167,7 @@ MESSAGES: Dict[str, str] = {
     "error.no_credentials":
         "No API key is set or stored on this computer. To get one:\n"
         "1. Sign in at https://nalvera.ai (create an account there if you have none).\n"
-        "2. Open the menu (⋮) at the bottom left, then Settings → API.\n"
+        "2. Click your initials, then Settings → API.\n"
         "3. Switch API access on and create a key that may run tasks.\n"
         "4. Sign in with the email and the key: {%login}",
     # {source}: where the key came from, a value of the source.* keys

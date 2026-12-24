@@ -343,8 +343,8 @@ def test_a_console_without_unicode_gets_question_marks_not_a_crash(env, monkeypa
     err.flush()
     assert status == cli.EXIT_AUTH
     shown = raw_err.getvalue().decode("cp1252")
-    assert "⋮" in messages.text("error.no_credentials")         # the text that needed it
-    assert "Settings ? API" in shown and "(?)" in shown
+    assert "→" in messages.text("error.no_credentials")         # the text that needed it
+    assert "Settings ? API" in shown
 
 
 def test_the_reporter_replaces_what_a_stream_cannot_encode():

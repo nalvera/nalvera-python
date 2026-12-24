@@ -1,6 +1,6 @@
 """Sign in to Nalvera.AI from Python, then check the sign-in.
 
-Get a key: sign in at https://nalvera.ai, menu (⋮) → Settings → API, switch on API access and
+Get a key: sign in at https://nalvera.ai, your initials → Settings → API, switch on API access and
 create a key; tick "Run tasks and spend credits" to run tasks. The key is shown once.
 Spends nothing. Run: python set_api_key.py
 """

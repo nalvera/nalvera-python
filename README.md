@@ -25,7 +25,7 @@ In a notebook cell, type `%pip install nalvera`. Two extras are optional: `nalve
 Create a key on the website under Settings → API of the account that pays for the AI tasks, then give it to `nalvera.login`, which checks it with Nalvera.AI.
 
 1. Sign in at https://nalvera.ai. Create and verify your account there if you have none.
-2. Open the menu (⋮) at the bottom left, then Settings → API.
+2. Click your initials, then Settings → API.
 3. Switch API access on.
 4. Create a key that may run tasks.
 
@@ -540,7 +540,7 @@ nalvera.download(nalvera.wait(tasks), out="results")  # default: "results"
 |---|---|
 | `unknown` | The platform answered with status {status} ({code}). |
 | `unexpected_status` | The platform answered with status {status} and a page this version cannot read: {first_line} |
-| `no_credentials` | No API key is set or stored on this computer. To get one: 1. Sign in at https://nalvera.ai (create an account there if you have none). 2. Open the menu (⋮) at the bottom left, then Settings → API. 3. Switch API access on and create a key that may run tasks. 4. Sign in with the email and the key: nalvera.login("you@university.org", "nvk_...") |
+| `no_credentials` | No API key is set or stored on this computer. To get one: 1. Sign in at https://nalvera.ai (create an account there if you have none). 2. Click your initials, then Settings → API. 3. Switch API access on and create a key that may run tasks. 4. Sign in with the email and the key: nalvera.login("you@university.org", "nvk_...") |
 | `invalid_key_format` | The key from {source} is not an API key. A key starts with nvk_ and has 61 characters. Check that you copied all of it. |
 | `insecure_base_url` | The address {url} is refused. NALVERA_BASE_URL must start with https://. http:// is accepted only for localhost and 127.0.0.1. |
 | `invalid_base_url` | The address {url} is not valid. Give the site's address only, such as https://nalvera.ai |
