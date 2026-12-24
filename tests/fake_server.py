@@ -120,7 +120,7 @@ DEFAULT_SCRIPT: List[Tuple[str, Optional[int]]] = [
 CATALOG: List[Tuple[str, str, str, str, str, List[Tuple[str, str, bool, Optional[str],
                                                          float, str]]]] = [
     ("totalsegmentator_ct", "TotalSegmentator CT", "3.1.0-pre", "CT", "img3-seg3", [
-        ("total", "Total — full body", True, None, 0.012, ".nii.gz"),
+        ("total", "Whole body", True, None, 0.012, ".nii.gz"),
         ("lung_vessels", "Lung vessels & airways", False, None, 0.01, ".nii.gz"),
         ("body", "Body outline", False, None, 0.01, ".nii.gz"),
         ("cerebral_bleed", "Cerebral bleed", False, None, 0.01, ".nii.gz"),
@@ -143,12 +143,12 @@ CATALOG: List[Tuple[str, str, str, str, str, List[Tuple[str, str, bool, Optional
         ("trunk_cavities", "Trunk cavities", False, None, 0.01, ".nii.gz"),
         ("ventricle_parts", "Cerebral ventricle parts", False, None, 0.01, ".nii.gz"),
         ("liver_lesions", "Liver lesions", False, None, 0.01, ".nii.gz"),
-        ("vertebrae_pp", "Vertebrae — per-vertebra bodies", False, "CT", 0.01, ".nii.gz"),
-        ("vertebrae_pp_refined", "Vertebrae — per-vertebra bodies (refined borders)", False,
+        ("vertebrae_pp", "Vertebral bodies", False, "CT", 0.01, ".nii.gz"),
+        ("vertebrae_pp_refined", "Vertebral bodies (refined borders)", False,
          "CT", 0.012, ".nii.gz"),
     ]),
     ("totalsegmentator_mr", "TotalSegmentator MRI", "3.1.0-pre", "MRI", "img3-seg3", [
-        ("total_mr", "Total — full body", True, None, 0.012, ".nii.gz"),
+        ("total_mr", "Whole body", True, None, 0.012, ".nii.gz"),
         ("body_mr", "Body outline", False, None, 0.012, ".nii.gz"),
         ("vertebrae_mr", "Vertebrae", False, None, 0.01, ".nii.gz"),
         ("liver_segments_mr", "Liver segments", False, None, 0.01, ".nii.gz"),
@@ -196,8 +196,8 @@ CATALOG: List[Tuple[str, str, str, str, str, List[Tuple[str, str, bool, Optional
         ("wholebody", "Whole body", True, None, 0.01, ".nii.gz"),
     ]),
     ("nv_generate_ctmr", "MAISI-v2", "1.1", "CT", "img3-img3", [
-        ("rflow-ct", "CT generation — image / image + mask", True, "CT", 0.008, ".nii.gz"),
-        ("rflow-mr-brain", "MRI brain generation — image / cross-contrast", False, "MRI", 0.008,
+        ("rflow-ct", "Synthetic CT", True, "CT", 0.008, ".nii.gz"),
+        ("rflow-mr-brain", "Synthetic brain MRI", False, "MRI", 0.008,
          ".nii.gz"),
         ("rflow-mask", "Body mask", False, "CT", 0.008, ".nii.gz"),
     ]),
