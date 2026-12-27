@@ -459,8 +459,11 @@ def _check_generation(setting: _Setting, comment: Comment, constants: Dict[str, 
     elif name == "demographics" and "demographics" in help_:
         pass                                    # each value is explained beside it
     elif name in SCHEMA_RANGES:
-        if options and number_range(options) != tuple(float(n) for n in SCHEMA_RANGES[name]):
-            problems.append(f"{name} is from {SCHEMA_RANGES[name]}")
+        low, high = SCHEMA_RANGES[name]
+        if name == "num_inference_steps":                  # each task has its own most
+            high = help_["num_inference_steps"]["max"]
+        if options and number_range(options) != (float(low), float(high)):
+            problems.append(f"{name} is from {low} to {high}")
     elif name not in fake_server.GENERATION_REQUIRED:
         problems.append(f"{name} is not a generation setting")
     return problems
@@ -777,7 +780,12 @@ def _generation_rows(help_: Dict[str, Any]) -> List[Tuple[str, str, str]]:
                   listed(help_["skull_stripped"]))]
     for name, value in help_["defaults"].items():
         low, high = fake_server.GENERATION_LIMITS[name]
-        rows.append((name, _show(value), f"{low} to {high}"))
+        text = f"{low} to {high}"
+        if name == "num_inference_steps":
+            text = "{min} to {max}".format(**help_[name])
+        elif name == "num_output_samples":
+            text += ", fewer at a large size (`max_volumes` in `nalvera.models()`)"
+        rows.append((name, _show(value), text))
     return rows
 
 

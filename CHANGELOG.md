@@ -4,6 +4,7 @@
 
 - FastSurfer (`fastsurfer`) is on the platform: brain segmentation on T1-weighted MRI in three tasks, the whole brain (`brain`), the cerebellum (`cerebellum`) and the hypothalamus with the small structures around it (`hypothalamus`). It runs like any other segmentation model, and `nalvera.models()` lists it. The package's code is unchanged.
 - The steps to an API key follow the website's menu: click your initials, then Settings → API.
+- A generation task takes at most 60 inference steps (a Body mask 200), and fewer volumes at a large size. `nalvera.models()` lists both limits for each generation task (`num_inference_steps`, `max_volumes`). The package's code is unchanged.
 
 ## 0.2.0
 

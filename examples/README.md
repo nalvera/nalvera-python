@@ -226,17 +226,17 @@ The table at the end lists every setting once.
 | `params["body_region"]` (rflow-ct; `generate`, `estimate`) |  | `[]`; required for image-mask | `"head"` \| `"chest"` \| `"thorax"` \| `"abdomen"` \| `"pelvis"` \| `"lower"` |
 | `params["anatomy_list"]` (rflow-ct; `generate`, `estimate`) |  | `[]` | tumors of the region: head: none; chest: lung tumor, bone lesion; thorax: lung tumor, bone lesion; abdomen: hepatic tumor, pancreatic tumor, colon cancer primaries, bone lesion; pelvis: colon cancer primaries, bone lesion; lower: colon cancer primaries, bone lesion |
 | `params["controllable_anatomy_size"]` (rflow-ct; `generate`, `estimate`) |  | `[]` | accepted and not used: the platform leaves it empty |
-| `params["num_output_samples"]` (rflow-ct; `generate`, `estimate`) |  | `1` | 1 to 64 |
+| `params["num_output_samples"]` (rflow-ct; `generate`, `estimate`) |  | `1` | 1 to 64, fewer at a large size (`max_volumes` in `nalvera.models()`) |
 | `params["seed"]` (rflow-ct; `generate`, `estimate`) |  | `0` | 0 to 2147483647 |
-| `params["num_inference_steps"]` (rflow-ct; `generate`, `estimate`) |  | `30` | 1 to 1000 |
+| `params["num_inference_steps"]` (rflow-ct; `generate`, `estimate`) |  | `30` | 1 to 60 |
 | rules (rflow-ct) |  |  | output_size is [X, Y, Z] with X equal to Y; spacing is [X, Y, Z] in mm with X equal to Y; X times its spacing must be at least 256 mm; image-mask needs one body_region; anatomy_list may name tumors available in that region |
 | `params["mode"]` (rflow-mr-brain; `generate`, `estimate`) |  | required | `"image-only"` \| `"cross-contrast"` |
 | `params["output_size"]` (rflow-mr-brain; `generate`, `estimate`) |  | required | `[X, X, Z]`, X from 128 \| 256 \| 384 \| 512, Z from 128 \| 256 |
 | `params["spacing"]` (rflow-mr-brain; `generate`, `estimate`) |  | required | `[S, S, Sz]` in mm, each 0.5 to 5.0 |
 | `params["contrasts"]` (rflow-mr-brain; `generate`, `estimate`) |  | required (one for image-only, two or more for cross-contrast) | `"T1"` \| `"T2"` \| `"FLAIR"` \| `"SWI"` |
 | `params["skull_stripped"]` (rflow-mr-brain; `generate`, `estimate`) |  | `False` | `False` \| `True` |
-| `params["num_output_samples"]` (rflow-mr-brain; `generate`, `estimate`) |  | `1` | 1 to 64 |
+| `params["num_output_samples"]` (rflow-mr-brain; `generate`, `estimate`) |  | `1` | 1 to 64, fewer at a large size (`max_volumes` in `nalvera.models()`) |
 | `params["seed"]` (rflow-mr-brain; `generate`, `estimate`) |  | `0` | 0 to 2147483647 |
-| `params["num_inference_steps"]` (rflow-mr-brain; `generate`, `estimate`) |  | `30` | 1 to 1000 |
+| `params["num_inference_steps"]` (rflow-mr-brain; `generate`, `estimate`) |  | `30` | 1 to 60 |
 | `params["cfg_guidance_scale"]` (rflow-mr-brain; `generate`, `estimate`) |  | `2.0` | 0.0 to 20.0 |
 | rules (rflow-mr-brain) |  |  | output_size is [X, Y, Z] with X equal to Y; spacing is [X, Y, Z] in mm with X equal to Y; image-only takes exactly one contrast; cross-contrast at least two; at Z 256 the size must be 256 x 256 x 256 |

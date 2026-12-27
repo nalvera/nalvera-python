@@ -255,6 +255,12 @@ NVGEN_MASK_DEMOG_ORDER = ["age", "sex", "weight", "bmi", "height"]
 #: Limits of backend/schemas.py::GenerateJobRequest that the listing does not name.
 GENERATION_LIMITS = {"num_output_samples": (1, 64), "seed": (0, 2147483647),
                      "num_inference_steps": (1, 1000), "cfg_guidance_scale": (0.0, 20.0)}
+#: What one generation task may ask for: GEN_MAX_STEPS and GEN_MAX_VOLUMES of
+#: backend/job_submission.py. (X and Y, Z): (images, images with a mask or masks alone).
+GENERATION_MAX_STEPS = {"rflow-ct": 60, "rflow-mr-brain": 60, "rflow-mask": 200}
+GENERATION_MAX_VOLUMES = {(128, 128): (64, 32), (128, 256): (64, 32), (256, 128): (40, 20),
+                          (256, 256): (20, 10), (384, 128): (16, 8), (384, 256): (8, 4),
+                          (512, 128): (10, 5), (512, 256): (5, 2)}
 #: GenerateJobRequest's own defaults for the fields the listing gives none for.
 GENERATION_SCHEMA_DEFAULTS = {"body_region": [], "anatomy_list": [], "contrasts": [],
                               "skull_stripped": False, "controllable_anatomy_size": [],
@@ -266,7 +272,11 @@ TASK_LIST_LIMIT = (1, 100)
 
 
 def generation_help(task: str) -> Optional[Dict[str, Any]]:
-    """``tasks[].generation`` of GET /api/v1/models (api_v1._generation_help)."""
+    """``tasks[].generation`` of GET /api/v1/models (jobs.generation_help)."""
+    def volumes(kind: int, sizes: Any = tuple(GENERATION_MAX_VOLUMES)) -> Dict[str, Any]:
+        return {f"{xy} x {xy} x {z}": GENERATION_MAX_VOLUMES[(xy, z)][kind] for xy, z in sizes}
+
+    steps = {"min": 1, "max": GENERATION_MAX_STEPS.get(task)}
     base: Dict[str, Any] = {
         "xy_sizes": list(NVGEN_XY_SIZES), "z_sizes": list(NVGEN_Z_SIZES),
         "spacing_mm": dict(NVGEN_SPACING_MM),
@@ -277,14 +287,19 @@ def generation_help(task: str) -> Optional[Dict[str, Any]]:
     if task == "rflow-ct":
         base.update(modes=list(NVGEN_CT_MODES), body_regions=list(NVGEN_CT_REGIONS),
                     tumours=list(NVGEN_CT_TUMOURS),
-                    tumours_by_region={k: list(v) for k, v in NVGEN_CT_TUMOURS_BY_REGION.items()})
+                    tumours_by_region={k: list(v) for k, v in NVGEN_CT_TUMOURS_BY_REGION.items()},
+                    num_inference_steps=steps,
+                    max_volumes={"image-only": volumes(0), "image-mask": volumes(1)})
         base["rules"] += ["X times its spacing must be at least 256 mm",
                           "image-mask needs one body_region; anatomy_list may name tumors "
                           "available in that region"]
         return base
     if task == "rflow-mr-brain":
         base.update(modes=list(NVGEN_MR_MODES), contrasts=list(NVGEN_MR_CONTRASTS),
-                    skull_stripped=[False, True])
+                    skull_stripped=[False, True], num_inference_steps=steps,
+                    max_volumes={**volumes(0, [(xy, z) for xy, z in GENERATION_MAX_VOLUMES
+                                               if z == 128 or xy == 256]),
+                                 "counted as": "num_output_samples times contrasts"})
         base["defaults"]["cfg_guidance_scale"] = NVGEN_MR_CFG_DEFAULT
         base["rules"] += ["image-only takes exactly one contrast; cross-contrast at least two",
                           "at Z 256 the size must be 256 x 256 x 256"]
@@ -305,6 +320,7 @@ def generation_help(task: str) -> Optional[Dict[str, Any]]:
             "anatomy": list(NVGEN_MASK_ANATOMY),
             "anatomy_size": {"min": 0.0, "max": 1.0},
             "demographics": demographics,
+            "num_inference_steps": steps, "max_volumes": volumes(1, [(256, 256)]),
             "rules": ["output_size is [256, 256, 256]",
                       "spacing is [X, Y, Z] in mm with X equal to Y",
                       "controllable_anatomy_size holds at most one [name, size] entry",
@@ -414,6 +430,13 @@ def check_generation(task: str, params: Any) -> Tuple[Optional[str], List[str]]:
         return "X and Y spacing must be equal.", []
     samples = max(1, int(p.get("num_output_samples") or 1))
     mode = p["mode"]
+    steps, most = p.get("num_inference_steps") or 1, GENERATION_MAX_STEPS.get(task, 1)
+    if steps > most:
+        return f"num_inference_steps must be from 1 to {most} for {task} (got {steps}).", []
+    volumes = samples * max(1, len(set(p.get("contrasts") or [])) if mode == "cross-contrast" else 1)
+    most = GENERATION_MAX_VOLUMES[(x, z)][mode in ("image-mask", "mask-only")]
+    if volumes > most:
+        return f"One task makes at most {most} volumes of {x} × {y} × {z} voxels.", []
     if task == "rflow-ct":
         if mode not in NVGEN_CT_MODES:
             return "mode for rflow-ct must be 'image-only' or 'image-mask'.", []

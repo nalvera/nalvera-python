@@ -19,9 +19,9 @@ task = nalvera.generate(
                                          # 384 | 512, Z from 128 | 256; Z 256 needs X 256
         "spacing": [0.95, 0.95, 0.7],   # required. Options: [S, S, Sz] in mm, each 0.5 to 5.0
         "cfg_guidance_scale": 2.0,      # default: 2.0. Options: 0.0 to 20.0
-        "num_output_samples": 1,        # default: 1. Options: 1 to 64
+        "num_output_samples": 1,        # default: 1. Options: 1 to 64, fewer at a large size
         "seed": 0,                      # default: 0. Options: 0 to 2147483647
-        "num_inference_steps": 30,      # default: 30. Options: 1 to 1000
+        "num_inference_steps": 30,      # default: 30. Options: 1 to 60
     },
     budget="personal",                  # default: None (free tasks first, then personal, or
                                         # asks). Options: "personal" | "lab:<id>" | "free" | "ask"
