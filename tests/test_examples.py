@@ -437,7 +437,8 @@ def test_radiomic_features_with_a_segmentation(ex):
     done = ex.run("radiomic_features.py")
     [task] = ex.api_tasks()
     assert task["body"]["radiomics"] == "basic" and task["budget"] == "personal"
-    assert ex.server.personal_credits == 100.0 - ex.server.credits_per_task - RADIOMICS_CREDITS["basic"]
+    spent = ex.server.credits_per_task + RADIOMICS_CREDITS["basic"]
+    assert ex.server.personal_credits == 100.0 - spent
     assert ex.files("results") == ["ct_scan__totalsegmentator_ct__total.nii.gz",
                                    "ct_scan__totalsegmentator_ct__total__radiomics.csv"]
     # A structure without values is in the table and not in what the script prints.
@@ -502,7 +503,8 @@ def test_generate_a_body_mask(ex):
     assert archive == "body-mask-01__nv_generate_ctmr__rflow-mask.zip"
     with zipfile.ZipFile(ex.dir / "generated" / archive) as files:
         names = sorted(files.namelist())
-    assert len(names) == 2 and names[0].endswith("_labels.csv") and names[1].endswith("_mask.nii.gz")
+    assert len(names) == 2
+    assert names[0].endswith("_labels.csv") and names[1].endswith("_mask.nii.gz")
 
 
 @covers("generate_several_volumes.py")

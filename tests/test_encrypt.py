@@ -1,4 +1,4 @@
-"""Encrypted uploads (81-encryption.md): the NVLT v2 encryptor, the key pin,
+"""Encrypted uploads (81-encryption.md): the NVLT encryptor, the key pin,
 the flow through a run, and "never fall back to plaintext"."""
 from __future__ import annotations
 
@@ -33,21 +33,36 @@ VAULT = Path(os.environ.get("NALVERA_PRIVACY_VAULT_DIR")
 SIDECAR = VAULT / "sidecar" / "vault_sidecar" / "crypto.py"
 
 
-def _encrypt(data: bytes, public: bytes) -> bytes:
+ACCOUNT = "K7Q2M9XA"
+
+
+def _encrypt(data: bytes, public: bytes, account=None) -> bytes:
     out = io.BytesIO()
-    encrypt.encrypt_stream(io.BytesIO(data), out, public)
+    encrypt.encrypt_stream(io.BytesIO(data), out, public, account)
     return out.getvalue()
 
 
 # ── the container ─────────────────────────────────────────────────────────────
+@pytest.mark.parametrize("account", [ACCOUNT, None], ids=["v3", "v2"])
 @pytest.mark.parametrize("size", [0, 1, 1000, (1 << 20) - 1, 1 << 20, (1 << 20) + 1,
                                   3 * (1 << 20) + 17])
-def test_round_trip_against_an_independent_decryptor(size):
+def test_round_trip_against_an_independent_decryptor(size, account):
     private, public = nvlt_reference.new_key_pair()
     data = os.urandom(size)
-    container = _encrypt(data, public)
-    assert container[:4] == b"NVLT"
-    assert nvlt_reference.decrypt(container, private) == data
+    container = _encrypt(data, public, account)
+    assert container[:5] == b"NVLT" + bytes([3 if account else 2])
+    assert nvlt_reference.decrypt(container, private, account) == data
+
+
+def test_a_container_opens_for_its_account_only():
+    private, public = nvlt_reference.new_key_pair()
+    container = _encrypt(b"a scan", public, ACCOUNT)
+    for other in ("K7Q2M9XB", ""):
+        with pytest.raises(nvlt_reference.NotDecryptable):
+            nvlt_reference.decrypt(container, private, other)
+    as_version_2 = container[:4] + b"\x02" + container[5:]
+    with pytest.raises(nvlt_reference.NotDecryptable):
+        nvlt_reference.decrypt(as_version_2, private)
 
 
 def test_encryption_is_randomized():
@@ -93,24 +108,27 @@ def test_tampered_truncated_and_reordered_containers_are_rejected():
         assert name
 
 
-def test_the_byte_layout_with_a_fixed_key_salt_and_ephemeral_key():
+@pytest.mark.parametrize("account,version,info", [
+    (None, 2, b"nalvera-vault/v2/x25519-aesgcm"),
+    (ACCOUNT, 3, b"nalvera-vault/v3/x25519-aesgcm/K7Q2M9XA")])
+def test_the_byte_layout_with_a_fixed_key_salt_and_ephemeral_key(account, version, info):
     recipient = X25519PrivateKey.from_private_bytes(bytes(range(32)))
     recipient_public = recipient.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
     ephemeral_raw, salt = bytes(range(100, 132)), bytes(range(200, 216))
     data = bytes(range(256)) * 4097                        # one full frame and a short one
     out = io.BytesIO()
-    written = encrypt.encrypt_stream(io.BytesIO(data), out, recipient_public,
+    written = encrypt.encrypt_stream(io.BytesIO(data), out, recipient_public, account,
                                      _ephemeral=ephemeral_raw, _salt=salt)
     container = out.getvalue()
     assert written == len(container)
-    # Header: magic, version 2, algorithm 1, reserved 0, ephemeral key, salt.
+    # Header: magic, version, algorithm 1, reserved 0, ephemeral key, salt.
     ephemeral = X25519PrivateKey.from_private_bytes(ephemeral_raw)
     ephemeral_public = ephemeral.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
-    header = b"NVLT" + bytes([2, 1, 0, 0]) + ephemeral_public + salt
+    header = b"NVLT" + bytes([version, 1, 0, 0]) + ephemeral_public + salt
     assert container[:56] == header
     # Frames, derived here from the format description alone.
     key = HKDF(algorithm=hashes.SHA256(), length=32, salt=salt,
-               info=b"nalvera-vault/v2/x25519-aesgcm").derive(
+               info=info).derive(
         ephemeral.exchange(X25519PublicKey.from_public_bytes(recipient_public)))
     aead = AESGCM(key)
     first = aead.encrypt(b"\x00" * 4 + struct.pack(">Q", 0), data[:1 << 20], header + b"\x00")
@@ -134,7 +152,7 @@ def test_the_privacy_vault_decrypts_what_the_package_encrypts():
     private, public = nvlt_reference.new_key_pair()
     data = os.urandom((1 << 20) + 333)
     plain = io.BytesIO()
-    sidecar.decrypt_stream(io.BytesIO(_encrypt(data, public)), plain, private)
+    sidecar.decrypt_stream(io.BytesIO(_encrypt(data, public, ACCOUNT)), plain, private, ACCOUNT)
     assert plain.getvalue() == data
 
 
@@ -143,8 +161,8 @@ def test_the_reference_decryptor_reads_what_the_privacy_vault_encrypts():
     private, public = nvlt_reference.new_key_pair()
     data = os.urandom((1 << 20) + 333)
     out = io.BytesIO()
-    sidecar.encrypt_stream(io.BytesIO(data), out, public)
-    assert nvlt_reference.decrypt(out.getvalue(), private) == data
+    sidecar.encrypt_stream(io.BytesIO(data), out, public, ACCOUNT)
+    assert nvlt_reference.decrypt(out.getvalue(), private, ACCOUNT) == data
 
 
 def test_the_trusted_fingerprint_is_the_privacy_vaults_pin():
@@ -168,8 +186,9 @@ def test_encrypt_file_never_replaces_a_file_and_is_private(tmp_path):
 
 
 # ── the key pin ───────────────────────────────────────────────────────────────
-def _block(*keys, available=True, required=False):
-    return {"available": available, "required": required, "format": "NVLT/2",
+def _block(*keys, available=True, required=False, **named):
+    return {"available": available, "required": required, "format": "NVLT/3",
+            "account": ACCOUNT, **named,
             "keys": [{"public_key": base64.b64encode(k).decode(),
                       "sha256": hashlib.sha256(k).hexdigest()} for k in keys]}
 
@@ -210,11 +229,29 @@ def test_decide():
     local = "http://127.0.0.1:1"
     assert encrypt.decide(None, _block(key), local) is None
     assert encrypt.decide(False, _block(key), local) is None
-    assert encrypt.decide(True, _block(key), local) == key
-    assert encrypt.decide(None, _block(key, required=True), local) == key
+    assert encrypt.decide(True, _block(key), local) == (key, ACCOUNT)
+    assert encrypt.decide(None, _block(key, required=True), local) == (key, ACCOUNT)
     with pytest.raises(EncryptionError) as caught:
         encrypt.decide(False, _block(key, required=True), local)
     assert caught.value.code == "encrypt_required_by_account"
+
+
+def test_a_platform_from_before_version_3_gets_version_2():
+    _p, key = nvlt_reference.new_key_pair()
+    block = _block(key, format="NVLT/2")
+    del block["account"]
+    assert encrypt.decide(True, block, "http://127.0.0.1:1") == (key, None)
+
+
+@pytest.mark.parametrize("named", [{"format": "NVLT/4"}, {"account": None}, {"account": ""},
+                                   {"account": "é"}],
+                         ids=str)
+def test_a_format_this_version_does_not_know_stops_the_run(named):
+    _p, key = nvlt_reference.new_key_pair()
+    with pytest.raises(EncryptionError) as caught:
+        encrypt.decide(True, _block(key, **named), "http://127.0.0.1:1")
+    assert caught.value.code == "encrypt_no_trusted_key"
+    assert "pip install --upgrade nalvera" in str(caught.value)
 
 
 def test_without_the_cryptography_library_nothing_falls_back(monkeypatch):
@@ -235,15 +272,17 @@ def _uploads(server):
     return [u for u in server.uploads.values()]
 
 
-def test_an_encrypted_run(make_client, server, scans, stub_anon, monkeypatch):
+@pytest.mark.parametrize("account", [ACCOUNT, None], ids=["v3", "platform-from-before"])
+def test_an_encrypted_run(make_client, server, scans, stub_anon, monkeypatch, account):
     server.enable_encryption()
+    server.account = account
     data = scan_bytes(b"patient", 2500)
     path = scans("Doe_John.nii.gz", data)
     seen = []
     real = encrypt.encrypt_file
 
-    def spy(source, target, key):
-        size = real(source, target, key)
+    def spy(source, target, *recipient):
+        size = real(source, target, *recipient)
         seen.append((source, target))
         return size
 
@@ -265,7 +304,8 @@ def test_an_encrypted_run(make_client, server, scans, stub_anon, monkeypatch):
     assert up["filename"] == f"{task.code}.nii.gz.nvlt"
     assert uploaded == [{"plaintext_left": False, "path": seen[0][1], "size": up["size"],
                          "on_disk": up["size"], "filename": up["filename"]}]
-    assert bytes(up["data"])[:4] == b"NVLT" and up["size"] == len(up["data"])
+    assert bytes(up["data"])[:5] == b"NVLT" + bytes([3 if account else 2])
+    assert up["size"] == len(up["data"])
     assert up["plaintext"] == data                         # the platform reads the scan
     assert server.tasks[task.id]["body"]["name"] == f"{task.code}.nii.gz"
     assert task.name == f"{task.code}.nii.gz"
@@ -281,8 +321,8 @@ def test_a_resumed_encrypted_upload_resends_the_same_container(make_client, serv
     containers = []
     real = encrypt.encrypt_file
 
-    def spy(source, target, key):
-        size = real(source, target, key)
+    def spy(source, target, *recipient):
+        size = real(source, target, *recipient)
         containers.append(Path(target).read_bytes())
         return size
 

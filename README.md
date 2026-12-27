@@ -287,7 +287,7 @@ print("record:", copies.record)
 
 ## Can uploads be encrypted on my computer?
 
-Yes, as an option that is off by default. With `encrypt=True`, each anonymized scan is encrypted on your computer before the upload, as a second layer on top of HTTPS. The platform decrypts the scan to run the AI task.
+Yes, as an option that is off by default. With `encrypt=True`, each anonymized scan is encrypted on your computer before the upload, as a second layer on top of HTTPS. The encrypted file opens only in your own account, where the platform decrypts the scan to run the AI task.
 
 When the package cannot encrypt, nothing is uploaded. Switch on Encrypt uploads under Settings → API to make the platform refuse unencrypted uploads from your account's keys; the package then encrypts every upload by itself. `Client(encrypt=True)` encrypts for one client, and `NALVERA_ENCRYPT=1` for every run in an environment.
 
@@ -556,7 +556,7 @@ nalvera.download(nalvera.wait(tasks), out="results")  # default: "results"
 | `max_credits_exceeded` | This run would charge about {estimate} credits, more than the cap of {max_credits}. Nothing was uploaded. Raise the cap (max_credits= or NALVERA_MAX_CREDITS) or run fewer scans. |
 | `confirmation_required` | The DICOM folders hold {count} scans, one task each (estimated {credits} credits). Nothing was uploaded. Pass yes=True or max_credits= to go ahead. |
 | `confirmation_declined` | Stopped before uploading. Nothing was queued. |
-| `encrypt_no_trusted_key` | This version of nalvera does not know the platform's encryption key, so nothing was uploaded. Upgrade it: pip install --upgrade nalvera |
+| `encrypt_no_trusted_key` | This version of nalvera does not know the platform's current encryption, so nothing was uploaded. Upgrade it: pip install --upgrade nalvera |
 | `encrypt_unavailable` | Uploads cannot be encrypted on this computer: the cryptography library is missing. Install it: pip install cryptography |
 | `encrypt_required_by_account` | Your account requires encrypted uploads, so encrypt=False (NALVERA_ENCRYPT=0) cannot be used. Leave it out and every upload is encrypted. |
 | `invalid_flag` | {name}={value} is not valid. Use 1 or 0. |

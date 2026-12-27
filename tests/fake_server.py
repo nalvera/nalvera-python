@@ -325,7 +325,8 @@ def generation_help(task: str) -> Optional[Dict[str, Any]]:
                       "spacing is [X, Y, Z] in mm with X equal to Y",
                       "controllable_anatomy_size holds at most one [name, size] entry",
                       "demographics takes one of weight and bmi",
-                      "trained is the range the model learned from; values outside it are accepted"],
+                      "trained is the range the model learned from; "
+                      "values outside it are accepted"],
             "defaults": {"output_size": list(NVGEN_MASK_SIZE), "spacing": [1.5, 1.5, 2.0],
                          "num_output_samples": 1, "seed": 0,
                          "num_inference_steps": 100, "cfg_guidance_scale": 2.0},
@@ -340,7 +341,8 @@ def _check_body_mask(p: Dict[str, Any], size: List[int], sxy: float) -> Optional
     if size != NVGEN_MASK_SIZE:
         return "The Body mask is 256 × 256 × 256 voxels."
     if not NVGEN_MASK_XY_SPACING[0] <= sxy <= NVGEN_MASK_XY_SPACING[1]:
-        return "Body mask spacing X and Y must be between {} and {} mm.".format(*NVGEN_MASK_XY_SPACING)
+        return ("Body mask spacing X and Y must be between {} and {} mm."
+                .format(*NVGEN_MASK_XY_SPACING))
 
     def number(value: Any) -> bool:
         return isinstance(value, (int, float)) and not isinstance(value, bool) \
@@ -433,7 +435,8 @@ def check_generation(task: str, params: Any) -> Tuple[Optional[str], List[str]]:
     steps, most = p.get("num_inference_steps") or 1, GENERATION_MAX_STEPS.get(task, 1)
     if steps > most:
         return f"num_inference_steps must be from 1 to {most} for {task} (got {steps}).", []
-    volumes = samples * max(1, len(set(p.get("contrasts") or [])) if mode == "cross-contrast" else 1)
+    contrasts = set(p.get("contrasts") or []) if mode == "cross-contrast" else ()
+    volumes = samples * max(1, len(contrasts))
     most = GENERATION_MAX_VOLUMES[(x, z)][mode in ("image-mask", "mask-only")]
     if volumes > most:
         return f"One task makes at most {most} volumes of {x} × {y} × {z} voxels.", []
@@ -522,6 +525,9 @@ class FakeNalvera:
         self.encryption_required = False
         self.private_key: Optional[bytes] = None
         self.public_keys: List[bytes] = []
+        #: The account an encrypted upload is made for; None: a platform from
+        #: before container version 3.
+        self.account: Optional[str] = "K7Q2M9XA"
         self.max_active = 50
         # Radiomic features: "on"; "off" (the platform's switch: 403
         # radiomics_unavailable); None, a platform from before them, which ignores
@@ -600,8 +606,10 @@ class FakeNalvera:
         return public
 
     def _encryption(self) -> Dict[str, Any]:
-        return {"available": self.encryption_available, "required": self.encryption_required,
-                "format": "NVLT/2",
+        named = ({"format": "NVLT/2"} if self.account is None
+                 else {"format": "NVLT/3", "account": self.account})
+        return {"available": self.encryption_available,
+                "required": self.encryption_required, **named,
                 "keys": [{"public_key": base64.b64encode(k).decode("ascii"),
                           "sha256": hashlib.sha256(k).hexdigest()} for k in self.public_keys]}
 
@@ -797,7 +805,7 @@ class FakeNalvera:
             try:
                 if self.private_key is None:
                     raise nvlt_reference.NotDecryptable("no key")
-                data = nvlt_reference.decrypt(data, self.private_key)
+                data = nvlt_reference.decrypt(data, self.private_key, self.account)
             except nvlt_reference.NotDecryptable:
                 up["state"], up["error"] = "rejected", "The encrypted file could not be read."
                 return
@@ -1327,7 +1335,8 @@ class _Handler(BaseHTTPRequestHandler):
         before = fake.free_tasks_left, fake.personal_credits, lab["balance"] if lab else None
         charged = fake._charge(credits_due, budget, lab)
         asked = data.get("radiomics") if fake.radiomics is not None else None
-        features = fake._charge(RADIOMICS_CREDITS[asked], budget, lab) if charged and asked else None
+        features = (fake._charge(RADIOMICS_CREDITS[asked], budget, lab)
+                    if charged and asked else None)
         if charged is None or (asked and features is None):
             fake.free_tasks_left, fake.personal_credits = before[:2]
             if lab is not None:

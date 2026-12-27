@@ -1106,7 +1106,7 @@ class Client:
             self.reporter.say("run.scan_failed", name=entry.name, reason=entry.failure.message)
 
     def _new_job(self, model: str, task: str, *, label: Optional[str], text: Optional[str],
-                 force: bool, max_credits: Optional[float], key: Optional[bytes],
+                 force: bool, max_credits: Optional[float], key: Optional[encrypt_mod.Recipient],
                  radiomics: Optional[str] = None) -> _Job:
         _remove_stale_workdirs()
         anonymize = _anonymizer()
@@ -1594,7 +1594,7 @@ class Client:
             return
         target = os.path.join(job.workdir, scan.filename + encrypt_mod.SUFFIX)
         try:
-            size = encrypt_mod.encrypt_file(str(scan.path), target, job.key)
+            size = encrypt_mod.encrypt_file(str(scan.path), target, *job.key)
         finally:
             _remove(scan.path)
         entry.upload_path, entry.upload_filename = target, _sent_name(entry) + encrypt_mod.SUFFIX
@@ -2832,7 +2832,7 @@ class _Job:
     text: Optional[str]
     force: bool
     max_credits: Optional[float]
-    key: Optional[bytes]
+    key: Optional[encrypt_mod.Recipient]
     max_bytes: Optional[int]
     text_digest: str = ""
     entries: List[_Entry] = field(default_factory=list)

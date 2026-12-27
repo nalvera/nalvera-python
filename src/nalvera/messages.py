@@ -231,8 +231,8 @@ MESSAGES: Dict[str, str] = {
     "error.confirmation_declined": "Stopped before uploading. Nothing was queued.",
     # no placeholders
     "error.encrypt_no_trusted_key":
-        "This version of nalvera does not know the platform's encryption key, so nothing was "
-        "uploaded. Upgrade it: pip install --upgrade nalvera",
+        "This version of nalvera does not know the platform's current encryption, so nothing "
+        "was uploaded. Upgrade it: pip install --upgrade nalvera",
     # no placeholders
     "error.encrypt_unavailable":
         "Uploads cannot be encrypted on this computer: the cryptography library is missing. "
