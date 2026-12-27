@@ -30,20 +30,20 @@ def new_key_pair():
             private.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw))
 
 
-def decrypt(data: bytes, private_raw: bytes, account=None) -> bytes:
+def decrypt(data: bytes, private_raw: bytes, email=None) -> bytes:
     """The plaintext of an NVLT container, or NotDecryptable: version 3 made for
-    ``account``, or version 2 without one."""
+    the account of ``email``, or version 2 without one."""
     if len(data) < HEADER.size:
         raise NotDecryptable("short")
     header = data[:HEADER.size]
     magic, version, algorithm, _reserved, ephemeral, salt = HEADER.unpack(header)
-    if magic != b"NVLT" or version != (2 if account is None else 3) or algorithm != 1:
+    if magic != b"NVLT" or version != (2 if email is None else 3) or algorithm != 1:
         raise NotDecryptable("header")
     private = X25519PrivateKey.from_private_bytes(private_raw)
     shared = private.exchange(X25519PublicKey.from_public_bytes(ephemeral))
     key = HKDF(algorithm=hashes.SHA256(), length=32, salt=salt,
-               info=b"nalvera-vault/v2/x25519-aesgcm" if account is None
-               else b"nalvera-vault/v3/x25519-aesgcm/" + account.encode()).derive(shared)
+               info=b"nalvera-vault/v2/x25519-aesgcm" if email is None
+               else b"nalvera-vault/v3/x25519-aesgcm/" + email.encode()).derive(shared)
     aead = AESGCM(key)
     frames, at = [], HEADER.size
     while at < len(data):

@@ -525,9 +525,8 @@ class FakeNalvera:
         self.encryption_required = False
         self.private_key: Optional[bytes] = None
         self.public_keys: List[bytes] = []
-        #: The account an encrypted upload is made for; None: a platform from
-        #: before container version 3.
-        self.account: Optional[str] = "K7Q2M9XA"
+        #: False: a platform from before container version 3.
+        self.encryption_names_account = True
         self.max_active = 50
         # Radiomic features: "on"; "off" (the platform's switch: 403
         # radiomics_unavailable); None, a platform from before them, which ignores
@@ -606,10 +605,8 @@ class FakeNalvera:
         return public
 
     def _encryption(self) -> Dict[str, Any]:
-        named = ({"format": "NVLT/2"} if self.account is None
-                 else {"format": "NVLT/3", "account": self.account})
-        return {"available": self.encryption_available,
-                "required": self.encryption_required, **named,
+        return {"available": self.encryption_available, "required": self.encryption_required,
+                "format": "NVLT/3" if self.encryption_names_account else "NVLT/2",
                 "keys": [{"public_key": base64.b64encode(k).decode("ascii"),
                           "sha256": hashlib.sha256(k).hexdigest()} for k in self.public_keys]}
 
@@ -805,7 +802,9 @@ class FakeNalvera:
             try:
                 if self.private_key is None:
                     raise nvlt_reference.NotDecryptable("no key")
-                data = nvlt_reference.decrypt(data, self.private_key, self.account)
+                data = nvlt_reference.decrypt(
+                    data, self.private_key,
+                    self.email.lower() if self.encryption_names_account else None)
             except nvlt_reference.NotDecryptable:
                 up["state"], up["error"] = "rejected", "The encrypted file could not be read."
                 return

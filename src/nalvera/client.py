@@ -1013,7 +1013,7 @@ class Client:
         if task_info.get("needs_text") and not (text and text.strip()):
             raise ConfigError(messages.text("error.text_required", model=model,
                                             task=task_info["id"]), code="text_required")
-        key = encrypt_mod.decide(asked_encrypt, me.get("encryption"), self.base_url)
+        key = encrypt_mod.decide(asked_encrypt, me.get("encryption"), self.base_url, self.email)
         self._check_radiomics(model_info["id"], task_info["id"], radiomics)
         budgets = self.budgets()
         # Validates a named lab, and stops before any work when the choice

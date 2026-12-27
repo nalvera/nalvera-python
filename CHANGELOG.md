@@ -5,7 +5,7 @@
 - FastSurfer (`fastsurfer`) is on the platform: brain segmentation on T1-weighted MRI in three tasks, the whole brain (`brain`), the cerebellum (`cerebellum`) and the hypothalamus with the small structures around it (`hypothalamus`). It runs like any other segmentation model, and `nalvera.models()` lists it. The package's code is unchanged.
 - The steps to an API key follow the website's menu: click your initials, then Settings → API.
 - A generation task takes at most 60 inference steps (a Body mask 200), and fewer volumes at a large size. `nalvera.models()` lists both limits for each generation task (`num_inference_steps`, `max_volumes`). The package's code is unchanged.
-- An encrypted scan (`encrypt=True`) opens only in the account it was made for: the account is part of the file's key (container version 3). Nalvera.AI will stop reading files encrypted by version 0.2.0 and earlier; upgrade the package to go on encrypting: `pip install --upgrade nalvera`.
+- An encrypted scan (`encrypt=True`) opens only in the account it was made for: the account's email address is part of the file's key (container version 3). Nalvera.AI will stop reading files encrypted by version 0.2.0 and earlier; upgrade the package to go on encrypting: `pip install --upgrade nalvera`.
 
 ## 0.2.0
 

@@ -12,9 +12,10 @@ every frame, and the last frame carries a final flag, so tampering,
 truncation and reordering are all detected by the platform. Encryption is
 randomized: the same scan gives different bytes each time.
 
-A container of version 3 opens for one account only: the account's id
-(``encryption.account`` of ``GET /api/v1/me``) is part of the key. Version 2,
-which names no account, is made for a platform that still announces it.
+A container of version 3 opens for one account only: the email address the
+client signs in with is part of the key. It comes from this computer, never
+from an answer of the platform. Version 2, which names no account, is made
+only for a platform that announces it; one that knows version 3 refuses it.
 
 The platform's public key comes from ``GET /api/v1/me``. The package uses
 only a key whose SHA-256 fingerprint it carries (``TRUSTED_KEY_SHA256``):
@@ -42,7 +43,7 @@ ALGORITHM_ID = 1
 HEADER_STRUCT = struct.Struct(">4sBBH32s16s")   # magic, version, algorithm, reserved, key, salt
 HEADER_LEN = HEADER_STRUCT.size                # 56
 HKDF_INFO_V2 = b"nalvera-vault/v2/x25519-aesgcm"
-HKDF_INFO_V3 = b"nalvera-vault/v3/x25519-aesgcm/"   # the account's id follows
+HKDF_INFO_V3 = b"nalvera-vault/v3/x25519-aesgcm/"   # the account's email address follows
 KEY_LEN = 32
 SALT_LEN = 16
 TAG_LEN = 16
@@ -54,9 +55,9 @@ SUFFIX = ".nvlt"
 
 class Recipient(NamedTuple):
     """Whom an upload is encrypted for: the platform's raw public key, and the
-    account (None: a version 2 container, which names none)."""
+    account's email address (None: a version 2 container, which names none)."""
     public_key: bytes
-    account: Optional[str]
+    email: Optional[str]
 
 #: SHA-256 fingerprints (hex) of the platform public keys this version
 #: trusts, current key first. Replacing the platform's key ships its new
@@ -109,14 +110,13 @@ def _aad(header: bytes, final: bool) -> bytes:
 
 
 def encrypt_stream(source: BinaryIO, target: BinaryIO, public_key: bytes,
-                   account: Optional[str] = None, *,
+                   email: Optional[str] = None, *,
                    _ephemeral: Optional[bytes] = None, _salt: Optional[bytes] = None) -> int:
     """Encrypt ``source`` into ``target`` for the platform's raw 32-byte
-    X25519 ``public_key`` and for ``account`` (None: version 2, for any
-    account). Streams 1 MiB frames, holding at most two in
-    memory. Returns the number of bytes written. (``_ephemeral`` and
-    ``_salt`` fix the random parts for tests of the byte layout; never pass
-    them otherwise.)"""
+    X25519 ``public_key`` and for the account of ``email`` (None: version 2).
+    Streams 1 MiB frames, holding at most two in memory. Returns the number
+    of bytes written. (``_ephemeral`` and ``_salt`` fix the random parts for
+    tests of the byte layout; never pass them otherwise.)"""
     hashes, serialization, private_cls, public_cls, aesgcm_cls, hkdf_cls = _crypto()
     if len(public_key) != KEY_LEN:
         raise ValueError("the public key must be 32 raw bytes")
@@ -126,8 +126,8 @@ def encrypt_stream(source: BinaryIO, target: BinaryIO, public_key: bytes,
     ephemeral_public = ephemeral.public_key().public_bytes(
         serialization.Encoding.Raw, serialization.PublicFormat.Raw)
     salt = _salt if _salt is not None else os.urandom(SALT_LEN)
-    version, info = ((2, HKDF_INFO_V2) if account is None
-                     else (3, HKDF_INFO_V3 + account.encode("ascii")))
+    version, info = ((2, HKDF_INFO_V2) if email is None
+                     else (3, HKDF_INFO_V3 + email.strip().lower().encode("utf-8")))
     key = hkdf_cls(algorithm=hashes.SHA256(), length=KEY_LEN, salt=salt,
                    info=info).derive(ephemeral.exchange(recipient))
     aead = aesgcm_cls(key)
@@ -150,7 +150,7 @@ def encrypt_stream(source: BinaryIO, target: BinaryIO, public_key: bytes,
 
 
 def encrypt_file(source: str, target: str, public_key: bytes,
-                 account: Optional[str] = None) -> int:
+                 email: Optional[str] = None) -> int:
     """Encrypt the file ``source`` into a new file ``target`` (mode 0600,
     never replacing an existing file). Returns the container's size. On any
     error ``target`` is removed."""
@@ -158,7 +158,7 @@ def encrypt_file(source: str, target: str, public_key: bytes,
                  0o600)
     try:
         with os.fdopen(fd, "wb") as out, open(source, "rb") as src:
-            size = encrypt_stream(src, out, public_key, account)
+            size = encrypt_stream(src, out, public_key, email)
             out.flush()
             os.fsync(out.fileno())
         return size
@@ -208,13 +208,12 @@ def platform_key(encryption: Optional[Dict[str, Any]], base_url: str, *,
                           code="encrypt_no_trusted_key")
 
 
-def _account(block: Dict[str, Any]) -> Optional[str]:
-    """The account an upload is encrypted for, or None on a platform that still
+def _named(block: Dict[str, Any], email: str) -> Optional[str]:
+    """The email address an upload names, or None on a platform that still
     announces version 2. ``encrypt_no_trusted_key`` for a format this version
     does not know."""
-    account = block.get("account")
-    if block.get("format") == FORMAT and isinstance(account, str) and account.isascii() and account:
-        return account
+    if block.get("format") == FORMAT:
+        return email
     if block.get("format") in (None, OLDER_FORMAT):
         return None
     raise EncryptionError(messages.text("error.encrypt_no_trusted_key"),
@@ -222,10 +221,10 @@ def _account(block: Dict[str, Any]) -> Optional[str]:
 
 
 def decide(asked: Optional[bool], encryption: Optional[Dict[str, Any]], base_url: str,
-           *, key_for: Callable[..., bytes] = platform_key) -> Optional[Recipient]:
+           email: str, *, key_for: Callable[..., bytes] = platform_key) -> Optional[Recipient]:
     """Whether a run encrypts, and for whom. ``asked`` is the user's
     choice (True, False, or None for "not said"); ``encryption`` the block
-    of ``GET /api/v1/me``.
+    of ``GET /api/v1/me``; ``email`` the address the client signs in with.
 
     * The account requires encryption and the user said False: refused
       (``encrypt_required_by_account``).
@@ -242,7 +241,7 @@ def decide(asked: Optional[bool], encryption: Optional[Dict[str, Any]], base_url
         return None
     _crypto()                                   # fail before anything else is done
     public_key = key_for(block, base_url)
-    return Recipient(public_key, _account(block))
+    return Recipient(public_key, _named(block, email))
 
 
 __all__ = ["encrypt_stream", "encrypt_file", "platform_key", "decide", "Recipient", "fingerprint",

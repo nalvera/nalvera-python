@@ -33,7 +33,7 @@ VAULT = Path(os.environ.get("NALVERA_PRIVACY_VAULT_DIR")
 SIDECAR = VAULT / "sidecar" / "vault_sidecar" / "crypto.py"
 
 
-ACCOUNT = "K7Q2M9XA"
+ACCOUNT = "researcher@lab.example.edu"
 
 
 def _encrypt(data: bytes, public: bytes, account=None) -> bytes:
@@ -57,7 +57,7 @@ def test_round_trip_against_an_independent_decryptor(size, account):
 def test_a_container_opens_for_its_account_only():
     private, public = nvlt_reference.new_key_pair()
     container = _encrypt(b"a scan", public, ACCOUNT)
-    for other in ("K7Q2M9XB", ""):
+    for other in ("other@lab.example.edu", ""):
         with pytest.raises(nvlt_reference.NotDecryptable):
             nvlt_reference.decrypt(container, private, other)
     as_version_2 = container[:4] + b"\x02" + container[5:]
@@ -110,7 +110,7 @@ def test_tampered_truncated_and_reordered_containers_are_rejected():
 
 @pytest.mark.parametrize("account,version,info", [
     (None, 2, b"nalvera-vault/v2/x25519-aesgcm"),
-    (ACCOUNT, 3, b"nalvera-vault/v3/x25519-aesgcm/K7Q2M9XA")])
+    (ACCOUNT, 3, b"nalvera-vault/v3/x25519-aesgcm/researcher@lab.example.edu")])
 def test_the_byte_layout_with_a_fixed_key_salt_and_ephemeral_key(account, version, info):
     recipient = X25519PrivateKey.from_private_bytes(bytes(range(32)))
     recipient_public = recipient.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw)
@@ -188,7 +188,7 @@ def test_encrypt_file_never_replaces_a_file_and_is_private(tmp_path):
 # ── the key pin ───────────────────────────────────────────────────────────────
 def _block(*keys, available=True, required=False, **named):
     return {"available": available, "required": required, "format": "NVLT/3",
-            "account": ACCOUNT, **named,
+            **named,
             "keys": [{"public_key": base64.b64encode(k).decode(),
                       "sha256": hashlib.sha256(k).hexdigest()} for k in keys]}
 
@@ -227,29 +227,37 @@ def test_a_platform_without_a_key():
 def test_decide():
     _p, key = nvlt_reference.new_key_pair()
     local = "http://127.0.0.1:1"
-    assert encrypt.decide(None, _block(key), local) is None
-    assert encrypt.decide(False, _block(key), local) is None
-    assert encrypt.decide(True, _block(key), local) == (key, ACCOUNT)
-    assert encrypt.decide(None, _block(key, required=True), local) == (key, ACCOUNT)
+    assert encrypt.decide(None, _block(key), local, ACCOUNT) is None
+    assert encrypt.decide(False, _block(key), local, ACCOUNT) is None
+    assert encrypt.decide(True, _block(key), local, ACCOUNT) == (key, ACCOUNT)
+    assert encrypt.decide(None, _block(key, required=True), local, ACCOUNT) == (key, ACCOUNT)
     with pytest.raises(EncryptionError) as caught:
-        encrypt.decide(False, _block(key, required=True), local)
+        encrypt.decide(False, _block(key, required=True), local, ACCOUNT)
     assert caught.value.code == "encrypt_required_by_account"
 
 
 def test_a_platform_from_before_version_3_gets_version_2():
     _p, key = nvlt_reference.new_key_pair()
     block = _block(key, format="NVLT/2")
-    del block["account"]
-    assert encrypt.decide(True, block, "http://127.0.0.1:1") == (key, None)
+    assert encrypt.decide(True, block, "http://127.0.0.1:1", ACCOUNT) == (key, None)
 
 
-@pytest.mark.parametrize("named", [{"format": "NVLT/4"}, {"account": None}, {"account": ""},
-                                   {"account": "é"}],
-                         ids=str)
-def test_a_format_this_version_does_not_know_stops_the_run(named):
+def test_the_address_comes_from_this_computer_and_not_from_the_answer():
+    _p, key = nvlt_reference.new_key_pair()
+    block = _block(key, account="other@lab.example.edu", email="other@lab.example.edu")
+    assert encrypt.decide(True, block, "http://127.0.0.1:1", ACCOUNT) == (key, ACCOUNT)
+
+
+def test_capitals_and_spaces_in_the_address_make_no_difference():
+    private, public = nvlt_reference.new_key_pair()
+    container = _encrypt(b"a scan", public, " Researcher@Lab.example.EDU ")
+    assert nvlt_reference.decrypt(container, private, ACCOUNT) == b"a scan"
+
+
+def test_a_format_this_version_does_not_know_stops_the_run():
     _p, key = nvlt_reference.new_key_pair()
     with pytest.raises(EncryptionError) as caught:
-        encrypt.decide(True, _block(key, **named), "http://127.0.0.1:1")
+        encrypt.decide(True, _block(key, format="NVLT/4"), "http://127.0.0.1:1", ACCOUNT)
     assert caught.value.code == "encrypt_no_trusted_key"
     assert "pip install --upgrade nalvera" in str(caught.value)
 
@@ -262,7 +270,7 @@ def test_without_the_cryptography_library_nothing_falls_back(monkeypatch):
 
     monkeypatch.setattr(encrypt, "_crypto", missing)
     with pytest.raises(EncryptionError) as caught:
-        encrypt.decide(True, _block(key), "http://127.0.0.1:1")
+        encrypt.decide(True, _block(key), "http://127.0.0.1:1", ACCOUNT)
     assert caught.value.code == "encrypt_unavailable"
     assert encrypt.available() is False
 
@@ -272,10 +280,10 @@ def _uploads(server):
     return [u for u in server.uploads.values()]
 
 
-@pytest.mark.parametrize("account", [ACCOUNT, None], ids=["v3", "platform-from-before"])
-def test_an_encrypted_run(make_client, server, scans, stub_anon, monkeypatch, account):
+@pytest.mark.parametrize("named", [True, False], ids=["v3", "platform-from-before"])
+def test_an_encrypted_run(make_client, server, scans, stub_anon, monkeypatch, named):
     server.enable_encryption()
-    server.account = account
+    server.encryption_names_account = named
     data = scan_bytes(b"patient", 2500)
     path = scans("Doe_John.nii.gz", data)
     seen = []
@@ -304,7 +312,7 @@ def test_an_encrypted_run(make_client, server, scans, stub_anon, monkeypatch, ac
     assert up["filename"] == f"{task.code}.nii.gz.nvlt"
     assert uploaded == [{"plaintext_left": False, "path": seen[0][1], "size": up["size"],
                          "on_disk": up["size"], "filename": up["filename"]}]
-    assert bytes(up["data"])[:5] == b"NVLT" + bytes([3 if account else 2])
+    assert bytes(up["data"])[:5] == b"NVLT" + bytes([3 if named else 2])
     assert up["size"] == len(up["data"])
     assert up["plaintext"] == data                         # the platform reads the scan
     assert server.tasks[task.id]["body"]["name"] == f"{task.code}.nii.gz"
