@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0
 
 - FastSurfer (`fastsurfer`) is on the platform: brain segmentation on T1-weighted MRI in three tasks, the whole brain (`brain`), the cerebellum (`cerebellum`) and the hypothalamus with the small structures around it (`hypothalamus`). It runs like any other segmentation model, and `nalvera.models()` lists it. The package's code is unchanged.
 - The steps to an API key follow the website's menu: click your initials, then Settings → API.
